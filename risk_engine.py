@@ -69,7 +69,7 @@ RISK_CONFIG = {
         "blacklisted_ips": ["45.142.120.88", "185.220.101.47", "103.214.168.22"],
         "blacklisted_ip_prefixes": ["45.142.120.", "185.220.101.", "103.214.168."],
         "blacklisted_devices": ["DEV-BOT-8899A1F0", "DEV-FARM-7731C9E2"],
-        "max_linked_accounts_per_device": 2,
+        "max_linked_accounts_per_device": 3,
         "auto_blacklist_spam_hits": 2
     }
 }
@@ -704,7 +704,7 @@ def check_device_ip_risk(
         ip_users_preview = ip_users
         dev_users_preview = dev_users
 
-    max_linked = int(cfg.get("max_linked_accounts_per_device", 2))
+    max_linked = int(cfg.get("max_linked_accounts_per_device", 3))
     auto_hits = int(cfg.get("auto_blacklist_spam_hits", 2))
 
     ip_blacklisted = (not is_local_ip) and (
@@ -721,6 +721,7 @@ def check_device_ip_risk(
     same_dev_multi = (not is_local_ip) and len(dev_users_preview) >= max_linked
     multi_account_cluster = same_ip_multi or same_dev_multi
     linked_user_list = list(dict.fromkeys(dev_users_preview + ip_users_preview))
+    near_threshold_observe = (not is_local_ip) and (not multi_account_cluster) and len(linked_user_list) == max_linked - 1
 
     if ip_in_static or ip_blacklisted:
         ip_type = "proxy_datacenter"
@@ -736,6 +737,8 @@ def check_device_ip_risk(
         reasons.append(f"检测到同一机器码（{dev}）已切换 {len(dev_users_preview)} 个不同用户账号（{'、'.join(dev_users_preview)}），即使更换 IP 仍判定为恶意多号干扰行为")
     elif same_ip_multi:
         reasons.append(f"检测到同一 IP（{ip}）已切换 {len(ip_users_preview)} 个不同用户账号（{'、'.join(ip_users_preview)}），明显属于恶意多号干扰行为")
+    elif near_threshold_observe:
+        reasons.append(f"同一 IP/机器码已出现 {len(linked_user_list)} 个账号（{'、'.join(linked_user_list)}），未达 {max_linked} 账号恶意阈值，先放行并进入重点观察期（避免误杀家人共用设备）")
     if ip_in_static:
         reasons.append(f"命中已知灰产/机房代理 IP（{ip}）")
     elif ip_blacklisted:
@@ -754,11 +757,12 @@ def check_device_ip_risk(
         action = "flag"
         risk_level = "high"
         rule_id = "EX-DEVICE-IP-BLOCK"
-    elif dev_hits > 0 or ip_hits > 0:
+    elif near_threshold_observe or dev_hits > 0 or ip_hits > 0:
         action = "observe"
         risk_level = "mid"
         rule_id = None
-        reasons.append(f"该终端历史触发过 {max(ip_hits, dev_hits)} 次风控预警，处于重点观察期")
+        if not near_threshold_observe:
+            reasons.append(f"该终端历史触发过 {max(ip_hits, dev_hits)} 次风控预警，处于重点观察期")
     else:
         action = "pass"
         risk_level = "low"

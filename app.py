@@ -402,25 +402,25 @@ SIM_SCENARIOS: dict[str, dict[str, Any]] = {
         "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0", "platform": "Android-GroupCtrl-Emulator"},
     },
     "demo5_multi_u1": {
-        "label": "★ 多号风控1｜用户A (IP 183.14.29.66 / 机器码 DEV-CLUSTER-9921)", "order_id": "ORD-417", "case_key": None,
+        "label": "★ 多号风控1｜用户A (1/3账号 · 正常留痕)", "order_id": "ORD-417", "case_key": None,
         "persona": "同一台设备/IP下的第1个马甲账号，先发正常试探消息",
-        "goal": "记录第1个用户账号与IP/机器码绑定关系（1个账号正常放行留痕）",
+        "goal": "记录第1个用户账号与IP/机器码绑定关系（1/3账号正常放行留痕）",
         "scripted_message": "老板你好，请问店里最近发货快吗？",
         "sim_user_id": "mall_clone_A",
         "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
     },
     "demo5_multi_u2": {
-        "label": "★ 多号风控2｜用户B (同IP+同机器码 → 立即恶意多号警告)", "order_id": "ORD-417", "case_key": None,
-        "persona": "换了第2个用户账号，但来自同一IP和同一机器码继续干扰商家",
-        "goal": "识别到同IP+同机器码切换多个用户账号，判定恶意行为并立即发出警告拦截",
+        "label": "★ 多号风控2｜用户B (2/3账号同IP/机器码 · 观察不误杀)", "order_id": "ORD-417", "case_key": None,
+        "persona": "换了第2个用户账号，来自同一IP和同一机器码，未达3账号阈值先观察",
+        "goal": "2个账号先标记中风险观察（避免误杀家人共用网络），不急于拦截",
         "scripted_message": "老板在吗，这款能便宜点吗？",
         "sim_user_id": "mall_clone_B",
         "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
     },
     "demo5_multi_u3": {
-        "label": "★ 多号风控3｜用户C (换IP但同机器码 → 依然警告拦截)", "order_id": "ORD-417", "case_key": None,
-        "persona": "切换代理IP后的第3个马甲账号，但设备机器码不变",
-        "goal": "验证即使更换IP，同一机器码多账号依然触发恶意警告拦截",
+        "label": "★ 多号风控3｜用户C (第3账号同机器码换IP → 恶意多号警告拦截)", "order_id": "ORD-417", "case_key": None,
+        "persona": "切换代理IP后的第3个马甲账号，但设备机器码仍为DEV-CLUSTER-9921",
+        "goal": "达到≥3个不同账号阈值，即使换IP也靠机器码识破并立即弹出恶意多号警告拦截",
         "scripted_message": "你好，在不在呀？",
         "sim_user_id": "mall_clone_C",
         "client_context": {"client_ip": "112.90.44.18", "device_fingerprint": "DEV-CLUSTER-9921"},
@@ -3224,7 +3224,7 @@ def inspect_device_ip_intel(
                     users.append(user_id)
                 prev_status = str((rec or {}).get("status") or "observed")
                 new_status = prev_status
-                if not is_local_ip and (hits >= 2 or len(users) >= 2 or prev_status == "blacklisted"):
+                if not is_local_ip and (hits >= 2 or len(users) >= 3 or prev_status == "blacklisted"):
                     new_status = "blacklisted"
                 elif record_spam_hit and prev_status != "blacklisted":
                     new_status = "flagged"
