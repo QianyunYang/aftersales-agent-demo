@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1136,6 +1137,15 @@ def commit_chat_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str
         if reuse_saved.get("reused"):
             decision["image_reuse"] = reuse_saved
     result["audit_id"] = append_audit(case, facts, result.setdefault("trace", []), {"decision": decision, "warnings": result.get("warnings", []), "reply": result.get("reply")}, DB_PATH)
+    _log_model("最终裁决", {
+        "order_id": decision.get("order_id"),
+        "disposition": decision.get("disposition"),
+        "amount": decision.get("amount"),
+        "rules": decision.get("policy_refs") or decision.get("rules"),
+        "state": f"{decision.get('state_before', 'none')} -> {decision.get('state_after', 'none')}",
+        "extractor": facts.get("extractor"),
+        "ticket_id": decision.get("ticket_id"),
+    })
     for node in result.get("workflow", []):
         if node.get("id") == "write":
             node["status"] = "done" if decision.get("ticket_id") else "skipped"
@@ -1719,6 +1729,17 @@ def api_request(messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] |
     raise RuntimeError(last_error)
 
 
+def _log_model(tag: str, detail: Any) -> None:
+    """在后端控制台实时打印大模型 / OCR / 裁决输出，便于现场演示与排障。"""
+    if os.environ.get("LOG_MODEL_IO", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    if "unittest" in sys.modules:
+        return
+    ts = dt.datetime.now().strftime("%H:%M:%S")
+    text = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
+    print(f"[{ts}] [{tag}] {text}", flush=True)
+
+
 def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
     text = case_text(case)
     if not api_configured():
@@ -1747,6 +1768,12 @@ def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
             except json.JSONDecodeError: pass
     if not isinstance(extracted, dict):
         raise RuntimeError("模型未返回有效的结构化事实")
+    _log_model("LLM·事实抽取", {
+        "model": os.environ.get("OPENAI_MODEL", DEFAULT_MODEL),
+        "input": str(case.get("current_message") or "")[:80],
+        "output": extracted,
+        "usage": response.get("usage") or {},
+    })
     normalized = offline_extract(case)
     for field in ("intent", "order_id", "item_condition", "evidence_description", "explicit_human", "angry_or_distressed", "spam_or_ad_detected"):
         if field not in extracted:
@@ -1930,12 +1957,14 @@ def extract_multimodal(case: dict[str, Any], detected: dict[str, Any]) -> dict[s
                 choices = response.get("choices") or []
                 text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
                 if text:
+                    _log_model("视觉模型", {"model": vision_model, "summary": text[:500]})
                     return {"used": True, "summary": text, "source": f"vision_model:{vision_model}", "modalities": detected["modalities"], "video_meta": video_meta}
             except Exception as exc:
                 src_path = _attachment_source_path(detected["items"][0])
                 ocr_txt = _local_ocr_text(src_path, str(detected["items"][0].get("name") or ""))
                 fallback = _opencv_summary(src_path or Path(""))
                 combined = f"画面文字(OCR)：{ocr_txt}；{fallback}" if ocr_txt else fallback
+                _log_model("视觉兜底·OCR", {"source": "local_ocr_fallback" if ocr_txt else "opencv_fallback", "summary": combined[:400], "error": str(exc)[:120]})
                 return {"used": True, "summary": combined, "source": "local_ocr_fallback" if ocr_txt else "opencv_fallback", "error": str(exc), "modalities": detected["modalities"]}
     # Local macOS Vision OCR + OpenCV analysis when text-only LLM is configured.
     summaries = []
@@ -1952,6 +1981,7 @@ def extract_multimodal(case: dict[str, Any], detected: dict[str, Any]) -> dict[s
                 else:
                     summaries.append(cv_txt)
     summary = "；".join(summaries) or description or "已收到凭证，但未配置视觉模型，无法识别图片/视频语义。"
+    _log_model("视觉·本地OCR", {"source": "macos_vision_ocr" if used_ocr else "opencv_pixel_analysis", "summary": summary[:400]})
     return {"used": True, "summary": summary, "source": "macos_vision_ocr" if used_ocr else "opencv_pixel_analysis", "modalities": detected["modalities"]}
 
 
@@ -2162,6 +2192,13 @@ def judge_with_llm(case: dict[str, Any], facts: dict[str, Any], order: dict[str,
         decision["judge_reasoning"] = str(payload.get("reasoning") or "")
         decision["ticket_status"] = DISPOSITION_TICKET_STATUS.get(decision["disposition"], "manual_review")
         decision["judge_mode"] = "llm"
+        _log_model("LLM·判别复核", {
+            "order_id": decision.get("order_id"),
+            "disposition": decision["disposition"],
+            "amount": decision.get("amount"),
+            "rules": decision["rules"],
+            "summary": decision["summary"][:160],
+        })
         return decision, {"mode": "llm", "error": None}
     except Exception as exc:
         fallback = dict(rule_candidate)
