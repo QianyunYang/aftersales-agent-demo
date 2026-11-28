@@ -275,6 +275,61 @@ function attachmentHtml(attachment) {
   return `<a href="${esc(url)}" target="_blank">${esc(attachment.name || '附件')}</a>`;
 }
 
+const RULE_NAMES = {
+  'R-01': '七天无理由时效', 'R-02': '商品完好与类目例外', 'R-03': '数码配件完好',
+  'R-04': '质量与履约证据', 'R-05': '质保换新与食安', 'R-06': '满减分摊与门槛重算',
+  'R-07': '赠品与运费扣减', 'R-08': '已签收仅退款风控', 'R-09': '买家历史风控信号',
+  'R-10': '大额与食安人工复核', 'R01': '订单归属核验', 'R02': '未发货全额退',
+  'R03': '在途拦截引导', 'R04': '质量问题退货', 'R05': '七天无理由',
+  'R06': '无理由除外/超期', 'R07': '价保退差', 'R08': '高风险冻结转人工',
+  'R09': '超自动额度转人工', 'R10': '情绪/要求转人工', 'R11': '发错货核对库存',
+  'R12': '满减分摊重算', 'R13': '超窗切质保换新', 'EX-STOCK-IMAGE': '网图水印鉴假',
+  'EX-SPAM-AD': '反广告安全网关', 'EX-OFF-PLATFORM': '站外导流冻结',
+  'EX-EVIDENCE': '质量缺证补证', 'EX-EVIDENCE-MISMATCH': '图文不一致复核',
+  'EX-ITEM-CLARIFY': '多商品拆退确认', 'EX-TOOL-TIMEOUT': '工具超时安全降级',
+  'R-DUPLICATE-STATE': '幂等防重拦截',
+};
+
+function renderProvenanceBox(meta) {
+  if (!meta || !meta.decision) return '';
+  const d = meta.decision;
+  const rules = (d.policy_refs && d.policy_refs.length ? d.policy_refs : (d.rules || []));
+  const ruleTags = rules.map((r) => `<span class="prov-tag">${esc(r)}${RULE_NAMES[r] ? ' · ' + esc(RULE_NAMES[r]) : ''}</span>`).join('');
+  const before = STATUS_LABEL[d.state_before] || d.state_before || '无售后';
+  const after = STATUS_LABEL[d.state_after] || d.state_after || '无售后';
+  const stateCls = d.disposition === 'human_review' ? 'warn' : (d.disposition === 'not_eligible' || d.disposition === 'spam_blocked' ? 'bad' : 'state');
+  const calc = d.calc_trace || {};
+  let calcLine = '';
+  if (calc.status === 'CALCULATED') {
+    const parts = [
+      `原价 ¥${Number((calc.P_total_cents || 0) / 100).toFixed(2)}`,
+      `实付 ¥${Number((calc.S_total_cents || 0) / 100).toFixed(2)}`,
+      `退回 ¥${Number((calc.P_ret_cents || 0) / 100).toFixed(2)}`,
+      `保留 ¥${Number((calc.P_keep_cents || 0) / 100).toFixed(2)}`,
+    ];
+    if (calc.D_cents) parts.push(`满减 ¥${Number(calc.D_cents / 100).toFixed(2)}→¥${Number((calc.applicable_discount_cents || 0) / 100).toFixed(2)}`);
+    if (calc.gift_deduction_cents) parts.push(`扣赠品 ¥${Number(calc.gift_deduction_cents / 100).toFixed(2)}`);
+    if (calc.shipping_deduction_cents) parts.push(`扣运费 ¥${Number(calc.shipping_deduction_cents / 100).toFixed(2)}`);
+    parts.push(`净退 ¥${Number(calc.amount || 0).toFixed(2)}`);
+    calcLine = `<div class="prov-calc">确定性核算：${esc(parts.join(' ｜ '))}</div>`;
+  }
+  const refs = d.knowledge_refs || {};
+  const kbList = [...(refs.platform_rules || []), ...(refs.merchant_qa || [])].slice(0, 3);
+  const ticketTag = d.ticket_id ? `<span class="prov-tag">工单 ${esc(d.ticket_id)}</span>` : '';
+  const auditTag = meta.audit_id ? `<span class="prov-tag">审计 ${esc(meta.audit_id)}</span>` : '';
+  const kbTag = kbList.length ? `<span class="prov-tag">依据 ${esc(kbList.join(', '))}</span>` : '';
+  return `
+    <div class="provenance-box">
+      <div class="provenance-head">
+        <span>📋 判定来源与状态追溯</span>
+        <span class="prov-tag ${stateCls}">状态：${esc(before)} → ${esc(after)}</span>
+      </div>
+      ${ruleTags ? `<div class="provenance-row"><span>引用规则：</span>${ruleTags}</div>` : ''}
+      ${calcLine}
+      <div class="provenance-row">${ticketTag}${auditTag}${kbTag}</div>
+    </div>`;
+}
+
 function renderChat(state) {
   const messages = state.messages || [];
   const container = $('#chatMessages');
@@ -287,14 +342,17 @@ function renderChat(state) {
     const order = state.order;
     const orderItems = order.items || [];
     const rawGifts = (order._policy && order._policy.gift_items) || order.gift_items || [];
-    const bundleHtml = orderItems.length > 1 ? `
+    const rawPromos = (order._policy && order._policy.promotions) || order.promotions || [];
+    const promoHtml = rawPromos.map((p) => `<span class="bundle-promo-chip">优惠：${esc(p.rule_name || '满减')} (-¥${Number((p.discount_cents || 0) / 100).toFixed(2)})</span>`).join('');
+    const bundleHtml = (orderItems.length > 1 || rawGifts.length || rawPromos.length) ? `
       <div class="bundle-items">
-        ${orderItems.map((it) => {
+        ${orderItems.length > 1 ? orderItems.map((it) => {
           const nm = it.name || it.title_snapshot || it.product_id || '商品';
           const shortName = nm.length > 16 ? nm.slice(0, 16) + '…' : nm;
           const subId = it.order_item_id || it.product_id || '';
           return `<span class="bundle-item-chip">${esc(shortName)} ×${esc(it.quantity || 1)} (¥${Number(it.unit_price || 0).toFixed(2)}) <button type="button" class="sub-refund-btn" data-oid="${esc(order.order_id)}" data-item-name="${esc(nm)}" data-item-id="${esc(subId)}">只退这件</button></span>`;
-        }).join('')}
+        }).join('') : ''}
+        ${promoHtml}
         ${rawGifts.map((g) => `<span class="bundle-gift-chip">赠品：${esc(g.title || '随单赠品')} ¥${Number((g.disclosed_value_cents || 0) / 100).toFixed(2)}（${String(g.gift_return_status || '').toUpperCase() === 'RETURNED' ? '已退' : '未退'}）</span>`).join('')}
       </div>` : '';
     orderDetail.classList.remove('hidden');
@@ -345,6 +403,7 @@ function renderChat(state) {
     const quote = (!isBuyer && message.reply_to && message.reply_to.content)
       ? `<div class="quote">引用买家：“${esc(message.reply_to.content)}”</div>` : '';
     const blockedTag = isBlocked ? `<div class="blocked-badge"><span class="blocked-exclaim">!</span> 未送达</div>` : '';
+    const provenance = (!isBuyer && message.meta && message.meta.decision) ? renderProvenanceBox(message.meta) : '';
     return `
       <div class="message-row ${isBuyer ? 'buyer-row' : ''}">
         <div class="avatar ${isBuyer ? 'buyer' : 'agent'}">${isBuyer ? '买' : '客'}</div>
@@ -352,6 +411,7 @@ function renderChat(state) {
           <div class="bubble-label">${isBuyer ? '买家（你）' : '售后客服'}</div>
           ${quote}${esc(message.text || '').replace(/\n/g, '<br>')}
           ${attachments ? `<div class="attachment-grid">${attachments}</div>` : ''}
+          ${provenance}
           ${blockedTag}
           <div class="message-time">${esc((message.created_at || '').replace('T', ' ').slice(0, 19))}</div>
         </div>

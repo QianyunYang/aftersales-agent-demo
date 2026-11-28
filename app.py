@@ -3021,11 +3021,19 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
             return set_decision("human_review", ["R-01", "R-10"], f"七天无理由条件成立，但预计现金退款 ¥{calc['amount']:.2f} 超过自动打款上限，已转人工审批。",
                                 amount=calc["amount"], amount_cents=calc["amount_cents"], blocked_actions=["AUTO_APPROVE_REFUND"])
         rules = ["R-01"] + (["R-02"] if code == "C07" else []) + (["R-06"] if calc.get("promotions") else []) + (["R-07"] if calc.get("gift_deduction_cents") or calc.get("shipping_deduction_cents") else [])
-        note = "，已按算法 A 重算满减分摊" if calc.get("coupon_recalculated") else ""
+        parts: list[str] = []
+        if calc.get("coupon_recalculated"):
+            recovered = max(0, int(calc.get("D_cents", 0) or 0) - int(calc.get("applicable_discount_cents", 0) or 0))
+            parts.append(f"退回商品原价 ¥{calc['P_ret_cents']/100:.2f}，保留商品 ¥{calc['P_keep_cents']/100:.2f} 未达原满减门槛需收回优惠 ¥{recovered/100:.2f}")
+        elif calc.get("policy_branch") == "full_order_refund":
+            parts.append(f"整单退回实付 ¥{calc['S_total_cents']/100:.2f}")
+        elif calc.get("promotions"):
+            parts.append("保留商品仍达满减门槛，按实付分摊核算")
         if calc.get("gift_deduction_cents"):
-            note += f"，已扣未退赠品 ¥{calc['gift_deduction_cents']/100:.2f}"
+            parts.append(f"扣未退赠品 ¥{calc['gift_deduction_cents']/100:.2f}")
         if calc.get("shipping_deduction_cents"):
-            note += f"，已扣失去包邮新增运费 ¥{calc['shipping_deduction_cents']/100:.2f}"
+            parts.append(f"扣失去包邮原发运费 ¥{calc['shipping_deduction_cents']/100:.2f}")
+        note = f"（{'，'.join(parts)}）" if parts else ""
         return set_decision("return_refund", rules, f"符合七天无理由条件，建议退货退款 ¥{calc['amount']:.2f}{note}；退回运费由买家承担。",
                             amount=calc["amount"], amount_cents=calc["amount_cents"], remedy_type="RETURN_REFUND",
                             return_required=True, shipping_payer="buyer")

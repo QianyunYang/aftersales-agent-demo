@@ -275,6 +275,15 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .order-card.has-suborders { border-left: 3px solid #4c6ef5; }
 .bundle-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; background: #edf2ff; border: 1px solid #bac8ff; color: #364fc7; font-size: 9px; font-weight: 600; white-space: nowrap; }
 .suborder-preview { margin-top: 2px; font-size: 9.5px; color: #4c6ef5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bundle-promo-chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 6px; background: #fff0f0; border: 1px solid #f4c2c2; font-size: 9.8px; color: #b83b3b; font-weight: 600; }
+.provenance-box { margin-top: 8px; padding: 7px 9px; border-radius: 7px; background: #faf9f6; border: 1px solid #e7e2d9; font-size: 10px; color: #5b554c; line-height: 1.55; }
+.provenance-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 600; color: #3c3730; margin-bottom: 4px; font-size: 10px; }
+.provenance-row { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 3px; }
+.prov-tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; background: #efeae2; color: #4d453b; font-family: var(--mono); font-size: 9.2px; }
+.prov-tag.state { background: #eef6f1; color: #266b42; }
+.prov-tag.warn { background: #fff3e0; color: #9c5700; }
+.prov-tag.bad { background: #fdeaea; color: #b83b3b; }
+.prov-calc { margin-top: 4px; padding: 4px 6px; border-radius: 5px; background: #f3f1ec; font-family: var(--mono); font-size: 9.4px; color: #3d3932; }
 
 .calc-trace { margin-top: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fbfaf7; padding: 7px 9px; }
 .calc-trace summary { cursor: pointer; color: var(--muted); font-size: 10.5px; }
