@@ -263,7 +263,7 @@ function renderChat(state) {
       return `
         <div class="gateway-warning-row">
           <div class="gateway-warning-card">
-            <div class="gateway-warning-title">🛡️ 平台安全风控网关警告 · 消息未送达商家</div>
+            <div class="gateway-warning-title">🛡️ 系统安全提示</div>
             <div class="gateway-warning-body">${esc(message.text || '').replace(/\n/g, '<br>')}</div>
             <div class="message-time">${esc((message.created_at || '').replace('T', ' ').slice(0, 19))}</div>
           </div>
@@ -274,7 +274,7 @@ function renderChat(state) {
     const attachments = (message.attachments || []).map(attachmentHtml).join('');
     const quote = (!isBuyer && message.reply_to && message.reply_to.content)
       ? `<div class="quote">引用买家：“${esc(message.reply_to.content)}”</div>` : '';
-    const blockedTag = isBlocked ? `<div class="blocked-badge"><span class="blocked-exclaim">!</span> 消息已被风控网关拦截 · 未送达商家</div>` : '';
+    const blockedTag = isBlocked ? `<div class="blocked-badge"><span class="blocked-exclaim">!</span> 未送达</div>` : '';
     return `
       <div class="message-row ${isBuyer ? 'buyer-row' : ''}">
         <div class="avatar ${isBuyer ? 'buyer' : 'agent'}">${isBuyer ? '买' : '客'}</div>

@@ -828,26 +828,13 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             compact = {"facts": result.get("facts"), "decision": result.get("decision"), "audit_id": result.get("audit_id"), "workflow": result.get("workflow"), "trace": result.get("trace"), "warnings": result.get("warnings", []), "self_check": result.get("self_check")}
             decision_obj = result.get("decision") or {}
             if decision_obj.get("disposition") == "spam_blocked":
-                # 平台风控网关发送前拦截：标记原始广告消息未送达商家，并下发系统级违规警告（不由商家客服回复）
+                # 平台风控网关发送前拦截：标记原始广告消息未送达商家，并下发克制的系统安全提示（不暴露内部检测手段）
                 mark_chat_messages_blocked([str(m.get("message_id")) for m in pending_buyers if m.get("message_id")])
                 warn_count = sum(1 for m in messages if m.get("role") == "system_warning") + 1
-                guard = decision_obj.get("spam_guard") or {}
-                layer_labels = {
-                    "L1_ANTI_OBFUSCATION_RULE": "L1 反混淆规则护栏",
-                    "L2_MULTIMODAL_VISION_GUARD": "L2 多模态图片识别护栏",
-                    "L3_LLM_SEMANTIC_GUARD": "L3 语义大模型护栏",
-                }
-                layer_cn = layer_labels.get(str(guard.get("detection_layer")), "风控网关护栏")
                 if warn_count >= 3:
-                    warn_text = (
-                        f"【平台风控网关已拦截 · 账号骚扰预警】检测到商业推广/货源推销或站外引流内容（{layer_cn}）。"
-                        f"该消息未送达商家，您已累计触发 {warn_count} 次违规警告，系统已记录骚扰行为并限制非售后消息发送。"
-                    )
+                    warn_text = f"您已多次触发广告或站外引流违规警告（第 {warn_count} 次），该消息未发送给商家，当前会话发送权限受限。"
                 else:
-                    warn_text = (
-                        f"【平台风控网关已拦截 · 消息未送达商家】检测到商业广告、货源推销或站外引流内容（{layer_cn}）。"
-                        f"该消息已在网关层拦断，未打扰商家且未创建工单。请勿发送广告或骚扰信息（本会话第 {warn_count}/3 次警告）。"
-                    )
+                    warn_text = f"该消息包含违规推广或站外引流信息，已被系统拦截，未发送给商家。请勿发送广告或骚扰内容（警告 {warn_count}/3）。"
                 compact["gateway_intercepted"] = True
                 compact["warning_count"] = warn_count
                 append_chat_message(
