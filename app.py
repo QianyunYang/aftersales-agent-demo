@@ -845,6 +845,28 @@ def save_chat_attachment(attachment: dict[str, Any]) -> dict[str, Any]:
     return {"id": uuid.uuid4().hex[:10], "name": name, "media_type": media_type, "size": len(raw), "url": "/uploads/" + filename, "local_path": str(path)}
 
 
+def _buyer_risk_from_history(user_id: str, history_override: dict[str, Any] | None = None) -> dict[str, Any]:
+    """从买家 30 天真实历史档案构建统一 user_risk，确保工作台、独立风控引擎与 R-09 口径完全一致。"""
+    history = history_override if isinstance(history_override, dict) else (MOCK_BUYER_HISTORIES.get(str(user_id)) or {})
+    if not history:
+        return {"refund_rate": 0.05, "linked_accounts": 1, "blacklisted": False, "risk_score": 5}
+    signals = buyer_history_signals(history)
+    risk_status = signals["risk_list_status"]
+    blacklisted = risk_status == "BLACKLISTED" or signals["verified_item_swap_flag"]
+    return {
+        "refund_rate": signals["return_rate"],
+        "completed_orders_count": signals["completed_orders_count"],
+        "returned_orders_count": signals["returned_orders_count"],
+        "valid_refund_only_cases_count": signals["valid_refund_only_cases_count"],
+        "recent_refund_count_30d": signals["valid_refund_only_cases_count"],
+        "verified_item_swap_flag": signals["verified_item_swap_flag"],
+        "risk_list_status": risk_status,
+        "blacklisted": blacklisted,
+        "linked_accounts": 1,
+        "risk_score": 0,
+    }
+
+
 def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attachments: list[dict[str, Any]],
                simulation: dict[str, Any] | None = None) -> dict[str, Any]:
     order = get_db_order(session_row["order_id"]) or {}
@@ -863,12 +885,15 @@ def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attac
             content += " [附件：" + "、".join(str(a.get("name", "")) for a in message["attachments"]) + "]"
         if content:
             conversation_history.append({"role": role, "content": content, "timestamp": message.get("created_at")})
+    uid = str(session_row["user_id"])
+    buyer_prof = BUYER_PROFILES.get(uid, {})
     case = {
-        "conversation_id": session_row["session_id"], "user_id": session_row["user_id"], "order_id": session_row["order_id"],
+        "conversation_id": session_row["session_id"], "user_id": uid, "order_id": session_row["order_id"],
+        "user_profile": {"nickname": buyer_prof.get("name", uid), "vip_level": buyer_prof.get("member_tier", "L2")},
         "current_message": text.strip() or ("请查看我上传的图片/视频。" if attachments else ""),
         "conversation_history": conversation_history,
         "merchant_config": dict(MERCHANT_DEFAULTS), "products": products, "evidence": evidence,
-        "user_risk": {"refund_rate": 0.05, "linked_accounts": 1, "blacklisted": False, "risk_score": 5},
+        "user_risk": _buyer_risk_from_history(uid),
         "orders": [order],
     }
     if isinstance(simulation, dict):
@@ -1245,6 +1270,14 @@ def risk_engine_check(case: dict[str, Any], order: dict[str, Any], product: dict
         level = "mid"; reasons.append(f"30天退款率{refund_rate:.0%}超过警戒阈值{cfg['high_refund_rate']:.0%}")
     if only_refund_count >= cfg["high_only_refund_cnt"]:
         level = "mid" if level != "high" else level; reasons.append(f"90天仅退款{only_refund_count}次")
+    valid_ro = int(user_risk.get("valid_refund_only_cases_count", 0) or 0)
+    if valid_ro >= 2:
+        level = "high"; reasons.append(f"近30天有效仅退款{valid_ro}次（达R-09阈值）")
+    if bool(user_risk.get("verified_item_swap_flag")):
+        level = "high"; reasons.append("存在已核实调包记录")
+    r_status = str(user_risk.get("risk_list_status") or "").upper()
+    if r_status in ("BLACKLISTED", "WATCHLIST") or bool(user_risk.get("blacklisted")):
+        level = "high"; reasons.append(f"风险名单命中（{r_status or 'BLACKLISTED'}）")
     if related:
         level = "high"; reasons.append("存在关联风险账号")
     injection = risk_engine.check_prompt_injection(case_text(case))
@@ -2684,6 +2717,14 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         reason = "；".join(history_signals["triggers"])
         return set_decision("human_review", ["R-09"], f"买家历史信号命中风控复核：{reason}。已冻结自动赔付并转人工；命中不等于认定违规。",
                             blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None)
+    if risk_score >= int(merchant.get("high_risk_threshold", 70)):
+        ext_reasons = (case.get("_external_risk") or {}).get("reasons") or []
+        reason_text = "；".join(ext_reasons) if ext_reasons else f"综合风控分 {risk_score} 达到人工复核阈值"
+        return set_decision(
+            "human_review", ["R08", "R-09"],
+            f"风控引擎命中高风险信号（{reason_text}），已冻结自动赔付并转人工复核；命中不等于认定违规。",
+            blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None,
+        )
     state_now = order.get("after_sales_state")
     if state_now not in (None, "none", "awaiting_information", "awaiting_evidence"):
         settled_ids = {str(entry.get("order_item_id")) for entry in raw.get("refund_ledger") or []
@@ -3033,7 +3074,13 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     tool_record(trace, "query_logistics", {"ok": True, "shipment_status": order.get("shipment_status"), "delivered_at": order.get("delivered_at"), "tracking_no": logistics.get("tracking_no")})
     tool_record(trace, "get_policy", {"policy_version": merchant.get("policy_version"), "category": product.get("category"), "intent": facts.get("intent"), "seven_day_hours": 168, "quality_days": merchant.get("quality_claim_days", 15)})
 
-    risk = case.get("user_risk") if isinstance(case.get("user_risk"), dict) else {}
+    history_src = case.get("buyer_history") if isinstance(case.get("buyer_history"), dict) else (MOCK_BUYER_HISTORIES.get(str(order.get("user_id"))) or {})
+    raw_user_risk = case.get("user_risk") if isinstance(case.get("user_risk"), dict) else {}
+    if history_src and not raw_user_risk:
+        risk = _buyer_risk_from_history(str(order.get("user_id")), history_src)
+        case["user_risk"] = risk
+    else:
+        risk = raw_user_risk
     refund_rate = float(risk.get("refund_rate", 0) or 0)
     linked = int(risk.get("linked_accounts", 1) or 1)
     blacklisted = bool(risk.get("blacklisted", False))
@@ -3054,15 +3101,15 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     elif external_risk.get("risk_level") == "mid":
         risk_score = max(risk_score, 50)
     tool_record(trace, "check_user_risk", {"risk_score": risk_score, "refund_rate": refund_rate, "linked_accounts": linked, "blacklisted": blacklisted, "threshold": merchant.get("high_risk_threshold", 70), "evidence_flag": "needs_human_review" if suspected_fake else "none", "external_engine": external_risk.get("risk_level")})
-    history = MOCK_BUYER_HISTORIES.get(str(order.get("user_id"))) or {}
-    if history:
-        signals = buyer_history_signals(history)
-        tool_record(trace, "query_buyer_history", {"user_id": order.get("user_id"), "window_start_at": history.get("window_start_at"), "completed_orders_count": signals["completed_orders_count"], "returned_orders_count": signals["returned_orders_count"], "return_rate": signals["return_rate"], "valid_refund_only_cases_count": signals["valid_refund_only_cases_count"], "risk_list_status": signals["risk_list_status"], "triggers": signals["triggers"]})
+    if history_src:
+        signals = buyer_history_signals(history_src)
+        tool_record(trace, "query_buyer_history", {"user_id": order.get("user_id"), "window_start_at": history_src.get("window_start_at"), "completed_orders_count": signals["completed_orders_count"], "returned_orders_count": signals["returned_orders_count"], "return_rate": signals["return_rate"], "valid_refund_only_cases_count": signals["valid_refund_only_cases_count"], "risk_list_status": signals["risk_list_status"], "triggers": signals["triggers"]})
         if signals["triggered"]:
             risk_score = 100
     evidence_sufficient = bool(evidence.get("sufficient", False)) or bool(evidence.get("provided", False) and evidence.get("description"))
     tool_record(trace, "verify_evidence", {"provided": bool(evidence.get("provided", False)), "sufficient": evidence_sufficient, "risk_flag": suspected_fake, "mode": "demo_metadata_only_not_image_forensics"})
 
+    case["_external_risk"] = external_risk
     case["_external_risk_spam_guard"] = external_risk.get("spam_guard")
     is_policy_order = order.get("_dataset") == "mock-v4"
     if is_policy_order:
