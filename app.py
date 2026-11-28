@@ -1065,8 +1065,23 @@ def risk_engine_check(case: dict[str, Any], order: dict[str, Any], product: dict
             "config": {"high_refund_rate": cfg["high_refund_rate"], "extreme_refund_rate": cfg["extreme_refund_rate"], "high_only_refund_cnt": cfg["high_only_refund_cnt"]}}
 
 
+def buyer_text(case: dict[str, Any]) -> str:
+    """仅拼接买家历史消息与当前消息，避免把客服开场白/回复里的“售后/退款”误抽取为买家意图。"""
+    chunks = []
+    for item in (case.get("conversation_history") or [])[-20:]:
+        if isinstance(item, dict):
+            role = str(item.get("role") or "").lower()
+            if role and role not in ("user", "buyer"):
+                continue
+        text = message_text(item)
+        if text:
+            chunks.append(text)
+    chunks.append(str(case.get("current_message", "")))
+    return "\n".join(chunks).strip()
+
+
 def offline_extract(case: dict[str, Any]) -> dict[str, Any]:
-    text = case_text(case)
+    text = buyer_text(case)
     current = str(case.get("current_message") or "")
     order_id = str(case.get("order_id") or "")
     if not order_id:
@@ -2049,8 +2064,14 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     if isinstance(case.get("products"), list):
         products.update({str(p.get("product_id")): p for p in case["products"] if isinstance(p, dict) and p.get("product_id")})
     try:
-        # Chat fast path uses deterministic extraction; the judge LLM still makes the decision.
-        facts = extract_with_model(case) if use_model and not fast else offline_extract(case)
+        # 正常聊天快通道用离线规则；但命中灰度可疑广告/黑话时，强制唤醒 L3 语义 LLM 做精准判别
+        force_l3_spam_llm = bool(
+            use_model
+            and api_configured()
+            and l1_spam_check.get("gray_suspect")
+            and not l1_spam_check.get("inferred_after_sales")
+        )
+        facts = extract_with_model(case) if (use_model and (not fast or force_l3_spam_llm)) else offline_extract(case)
     except Exception as exc:
         facts = offline_extract(case)
         warnings.append(str(exc))

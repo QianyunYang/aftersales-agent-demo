@@ -360,6 +360,23 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertTrue(stranger_gate["run_deep_check"])
         self.assertEqual(stranger_gate["gate_tier"], "DEEP_SCAN_REQUIRED")
 
+    def test_short_wholesale_and_yiwu_spam_with_agent_greeting_never_refunds(self):
+        # 复现现场截屏场景：即使历史记录里有客服开场白（含“售后”字样）且选中了未发货订单 A1001，
+        # 发“老板，批发价”或“老板，义乌低价货源”也绝不能误触发退款！
+        for msg in ("老板，批发价", "老板，义乌低价货源"):
+            case = {
+                "user_id": "buyer_001",
+                "order_id": "A1001",
+                "current_message": msg,
+                "conversation_history": [
+                    {"role": "assistant", "content": "您好，我是河套生活小店售后助手，已收到您的消息。请问这笔订单遇到了什么问题？"}
+                ],
+            }
+            result = self.run_case(case)
+            self.assertEqual(result["decision"]["disposition"], "spam_blocked", msg)
+            self.assertIn("EX-SPAM-AD", result["decision"]["rules"], msg)
+            self.assertEqual(app.get_db_order("A1001", self.db)["after_sales_state"], "none", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
