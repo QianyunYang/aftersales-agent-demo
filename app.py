@@ -12,6 +12,7 @@ import mimetypes
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -1472,9 +1473,10 @@ def case_text(case: dict[str, Any]) -> str:
 
 STOCK_WATERMARK_RE = re.compile(
     r"(?:摄图网|视觉中国|千图网|千库网|包图网|图虫|花瓣网|站酷|昵图网|我图网|图怪兽|创客贴|稿定设计|"
-    r"shutterstock|getty\s*images|istock|adobe\s*stock|depositphotos|dreamstime|alamy|123rf|"
+    r"shutterstock|getty\s*images|istock|adobe\s*stock|depositphotos|dreamstime|alamy|123rf|veer|ic\s*photo|vcg|"
     r"699pic\.com|588ku\.com|vcg\.com|nipic\.com|"
-    r"版权水印|图库水印|素材水印|水印标识|带有水印|显眼水印|小红书水印|抖音水印|百度图片|网络图片|网图素材)",
+    r"小红书|小红书号|抖音|抖音号|快手|微博|知乎|闲鱼|百度图片|百家号|豆包\s*AI|豆包AI|即梦\s*AI|可灵\s*AI|AI\s*生成|"
+    r"版权水印|图库水印|素材水印|水印标识|带有水印|显眼水印|版权所有|禁止盗图|仅供预览|样图|网络图片|网图素材|水印)",
     flags=re.I,
 )
 
@@ -1867,13 +1869,45 @@ def _opencv_summary(path: Path) -> str:
         return f"本地图像分析不可用：{exc}"
 
 
+def _local_ocr_text(path: Path | None, orig_name: str = "") -> str:
+    """结合本机 macOS Vision OCR + 图片文件名/EXIF/XMP元数据，提取水印与广告文字标识。"""
+    parts: list[str] = []
+    if orig_name:
+        m = STOCK_WATERMARK_RE.findall(orig_name)
+        if m:
+            parts.append("文件名水印线索:" + ",".join(dict.fromkeys(m)))
+    if path and path.exists():
+        # 1. 扫描图片头尾 EXIF/XMP/IPTC 元数据中的版权/图库/AI生成标识（如 VCG/Shutterstock/Doubao/AIGC/小红书）
+        try:
+            raw = path.read_bytes()
+            meta_blob = (raw[:16384] + raw[-8192:]).decode("utf-8", errors="ignore")
+            meta_hits = list(dict.fromkeys(m.group(0) for m in STOCK_WATERMARK_RE.finditer(meta_blob)))
+            if meta_hits:
+                parts.append("图片元数据标识:" + ",".join(meta_hits))
+        except OSError:
+            pass
+        # 2. 调用本机 Vision OCR 识别画面英文/域名/数字水印（如 vcg.com / shutterstock / 699pic.com / 手机号）
+        helper = ROOT / "ocr_helper"
+        if helper.exists():
+            try:
+                proc = subprocess.run([str(helper), str(path)], capture_output=True, text=True, timeout=5)
+                if proc.returncode == 0 and proc.stdout.strip():
+                    parts.append(proc.stdout.strip()[:600])
+            except Exception:
+                pass
+    return "；".join(parts)[:1000]
+
+
 def extract_multimodal(case: dict[str, Any], detected: dict[str, Any]) -> dict[str, Any]:
-    """Multimodal understanding node: real vision model when configured, OpenCV pixel analysis fallback."""
+    """Multimodal understanding node: real vision model when configured, local macOS Vision OCR + OpenCV fallback."""
     if not detected.get("has"):
         return {"used": False, "summary": "", "source": "none", "modalities": []}
     evidence = case.get("evidence") if isinstance(case.get("evidence"), dict) else {}
     description = str(evidence.get("description") or "").strip()
-    vision_model = os.environ.get("VISION_MODEL", os.environ.get("OPENAI_MODEL", DEFAULT_MODEL)).strip()
+    explicit_vision = os.environ.get("VISION_MODEL", "").strip()
+    fallback_model = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL).strip()
+    is_text_only_model = (not explicit_vision) and bool(re.search(r"deepseek-chat|deepseek-reasoner", fallback_model, flags=re.I))
+    vision_model = explicit_vision or ("" if is_text_only_model else fallback_model)
     vision_base = os.environ.get("VISION_BASE_URL", os.environ.get("OPENAI_BASE_URL", DEFAULT_BASE_URL)).rstrip("/")
     vision_key = os.environ.get("VISION_API_KEY") or os.environ.get("OPENAI_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
     if vision_model and vision_key:
@@ -1898,17 +1932,27 @@ def extract_multimodal(case: dict[str, Any], detected: dict[str, Any]) -> dict[s
                 if text:
                     return {"used": True, "summary": text, "source": f"vision_model:{vision_model}", "modalities": detected["modalities"], "video_meta": video_meta}
             except Exception as exc:
-                fallback = _opencv_summary(_attachment_source_path(detected["items"][0]) or Path(""))
-                return {"used": True, "summary": fallback, "source": "opencv_fallback", "error": str(exc), "modalities": detected["modalities"]}
-    # No vision model: use OpenCV to inspect actual pixels/frames, but clearly label it as non-semantic.
+                src_path = _attachment_source_path(detected["items"][0])
+                ocr_txt = _local_ocr_text(src_path, str(detected["items"][0].get("name") or ""))
+                fallback = _opencv_summary(src_path or Path(""))
+                combined = f"画面文字(OCR)：{ocr_txt}；{fallback}" if ocr_txt else fallback
+                return {"used": True, "summary": combined, "source": "local_ocr_fallback" if ocr_txt else "opencv_fallback", "error": str(exc), "modalities": detected["modalities"]}
+    # Local macOS Vision OCR + OpenCV analysis when text-only LLM is configured.
     summaries = []
+    used_ocr = False
     for item in detected.get("items", []):
         if isinstance(item, dict):
             path = _attachment_source_path(item)
             if path:
-                summaries.append(_opencv_summary(path))
+                ocr_txt = _local_ocr_text(path, str(item.get("name") or ""))
+                cv_txt = _opencv_summary(path)
+                if ocr_txt:
+                    used_ocr = True
+                    summaries.append(f"画面文字(OCR)：{ocr_txt}；{cv_txt}")
+                else:
+                    summaries.append(cv_txt)
     summary = "；".join(summaries) or description or "已收到凭证，但未配置视觉模型，无法识别图片/视频语义。"
-    return {"used": True, "summary": summary, "source": "opencv_pixel_analysis", "modalities": detected["modalities"]}
+    return {"used": True, "summary": summary, "source": "macos_vision_ocr" if used_ocr else "opencv_pixel_analysis", "modalities": detected["modalities"]}
 
 
 def assess_evidence_consistency(case: dict[str, Any], facts: dict[str, Any], multimodal: dict[str, Any]) -> dict[str, Any]:

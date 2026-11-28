@@ -6,3 +6,4 @@ data/uploads/*
 !data/uploads/.gitkeep
 shop_refund.db
 .DS_Store
+ocr_helper
