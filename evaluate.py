@@ -51,6 +51,35 @@ def build_cases() -> list[dict]:
     human = clone(app.DEMO_CASES["unshipped"])
     human["current_message"] = "订单 A1001 我要退款，请转人工处理。"
     cases.append({"name": "异常 · 明确要求人工", "case": human, "expect": ("human_review", ["R10"])})
+
+    # --- 官方异常情形与 badcase 回归（2026-11-28 修复后新增） ---
+    partial = clone(app.DEMO_CASES["partial_return"])
+    cases.append({"name": "满减 · 部分退货重算", "case": partial, "expect": ("return_refund", ["R05", "R12"]), "expect_amount": 99.9})
+
+    quality_single = clone(app.DEMO_CASES["partial_return"])
+    quality_single["current_message"] = "充电器有质量问题充不进电，只退充电器，咖啡杯保留，故障视频已拍。"
+    quality_single["evidence"] = {"provided": True, "description": "充电器故障视频", "sufficient": True}
+    cases.append({"name": "满减 · 质量退单件重算", "case": quality_single, "expect": ("return_refund", ["R04", "R12"]), "expect_amount": 59.0})
+
+    ambiguous = clone(app.DEMO_CASES["partial_ambiguous"])
+    cases.append({"name": "异常 · 部分退商品歧义追问", "case": ambiguous, "expect": ("need_more_info", ["EX-ITEM-CLARIFY"])})
+
+    colloquial = clone(app.DEMO_CASES["quality_colloquial"])
+    cases.append({"name": "口语 · 质量描述缺凭证", "case": colloquial, "expect": ("need_evidence", ["EX-EVIDENCE"])})
+
+    warranty = clone(app.DEMO_CASES["partial_return"])
+    warranty["current_message"] = "充电器用了几天就坏了，充不进电，有照片为证。"
+    warranty["evidence"] = {"provided": True, "description": "充电器接口烧毁照片", "sufficient": True}
+    import datetime as _dt
+    old_time = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=20)).isoformat()
+    with tempfile.TemporaryDirectory() as tmp:
+        seed_db = Path(tmp) / "warranty_seed.sqlite3"
+        app.init_db(seed_db)
+        old_order = app.get_db_order("A1006", seed_db)
+    old_order["delivered_at"] = old_time
+    old_order["logistics"] = {"carrier": "演示快递", "tracking_no": "MOCK-1006", "events": [{"time": old_time, "status": "已签收"}]}
+    warranty["orders"] = [old_order]
+    cases.append({"name": "边界 · 超窗质保切换", "case": warranty, "expect": ("human_review", ["R13"])})
     return cases
 
 
@@ -71,6 +100,8 @@ def main() -> int:
             decision = result["decision"]
             expected_disposition, expected_rules = item["expect"]
             passed = decision["disposition"] == expected_disposition and all(rule in decision["rules"] for rule in expected_rules)
+            if "expect_amount" in item:
+                passed = passed and decision.get("amount") is not None and abs(float(decision["amount"]) - item["expect_amount"]) < 0.01
             rows.append({
                 "case": item["name"], "passed": passed,
                 "expected": expected_disposition, "actual": decision["disposition"],

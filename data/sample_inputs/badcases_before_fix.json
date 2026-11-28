@@ -1,0 +1,101 @@
+{
+  "_说明": "修复前实测记录的 badcase 档案（2026-11-28 上午，离线规则模式）。每条含复现输入、修复前的错误输出、修复后的期望输出。修复后可用 /api/execute 重放 input 对比，作为演示案例展示『修复前 vs 修复后』。重放前先 POST /api/reset。",
+  "_复现环境": "python3 app.py（无 API Key，离线规则模式）；订单 A1006：便携咖啡杯129.9 + USB-C充电器89.0，满200减30，实付188.9，2026-11-23签收",
+  "badcases": [
+    {
+      "id": "BC-01",
+      "title": "部分退货被静默按整单退款（多退钱，P0）",
+      "severity": "P0",
+      "input": {
+        "user_id": "buyer_006",
+        "order_id": "A1006",
+        "current_message": "咖啡杯还没拆封，我不想要了，申请七天无理由退货，充电器我留着不退",
+        "products": ["P100", "P400"],
+        "evidence": {"provided": false},
+        "user_risk": {"refund_rate": 0.05, "linked_accounts": 1, "blacklisted": false}
+      },
+      "before_fix": {
+        "disposition": "return_refund",
+        "amount": 188.9,
+        "rules": ["R05"],
+        "amount_breakdown_note": "整单退款（refunded_goods=218.9, remaining_goods=0, coupon_recalculated=false）",
+        "problem": "买家明确只退咖啡杯、保留充电器，却退了整单188.9；R12满减重算未触发，多退89元"
+      },
+      "after_fix_expected": {
+        "disposition": "return_refund",
+        "amount": 99.9,
+        "rules": ["R05", "R12"],
+        "reason": "剩余充电器89元不满200门槛，券收回：129.9-30=99.9"
+      },
+      "root_cause": "infer_refund_item_ids 精确词匹配+保留词识别窗口仅4字符，『充电器我留着不退』漏判；匹配数≠1时返回空列表，calc_refund_amount 把空列表默认当整单退款"
+    },
+    {
+      "id": "BC-02",
+      "title": "口语化质量描述识别不出意图（一词之差）",
+      "severity": "P1",
+      "input": {
+        "user_id": "buyer_006",
+        "order_id": "A1006",
+        "current_message": "充电器是坏的，充不进电，我要退款",
+        "products": ["P100", "P400"],
+        "evidence": {"provided": false}
+      },
+      "before_fix": {
+        "disposition": "need_more_info",
+        "rules": ["EX-INTENT"],
+        "summary": "暂时无法确定售后诉求，请补充具体问题和希望的处理方式。",
+        "problem": "『是坏的/充不进电』不在质量关键词表；对照『充电器坏了，我要退款』能正常走缺凭证分支"
+      },
+      "after_fix_expected": {
+        "disposition": "need_evidence",
+        "rules": ["EX-EVIDENCE"],
+        "reason": "识别为质量问题，引导补充凭证"
+      },
+      "root_cause": "offline_extract 质量正则只有『坏了』没有『坏的/充不进电』等口语变体"
+    },
+    {
+      "id": "BC-03",
+      "title": "部分退货表述歧义时应追问而非默认处理",
+      "severity": "P0（与BC-01同根因的防御分支）",
+      "input": {
+        "user_id": "buyer_006",
+        "order_id": "A1006",
+        "current_message": "订单里的商品都没拆封，我想只退一件，另一件留着",
+        "products": ["P100", "P400"],
+        "evidence": {"provided": false}
+      },
+      "before_fix": {
+        "disposition": "return_refund",
+        "amount": 188.9,
+        "rules": ["R05"],
+        "problem": "买家说只退一件但没说哪件，系统直接整单退款"
+      },
+      "after_fix_expected": {
+        "disposition": "need_more_info",
+        "rules": ["EX-ITEM-CLARIFY"],
+        "reason": "多商品订单部分退意图有歧义 → 追问要退哪一件，绝不默认整单退"
+      },
+      "root_cause": "缺少『部分退意图但商品不明』的追问分支"
+    },
+    {
+      "id": "BC-04",
+      "title": "风控命中且已有工单时 summary 与 rules 不一致（展示瑕疵，未修）",
+      "severity": "P2",
+      "input": {
+        "user_id": "buyer_006",
+        "order_id": "A1006",
+        "current_message": "咖啡杯不想要了，七天无理由退货",
+        "user_risk": {"refund_rate": 0.65, "recent_refund_count_30d": 6, "linked_accounts": 3},
+        "precondition": "A1006 已存在处理中工单"
+      },
+      "before_fix": {
+        "disposition": "human_review",
+        "rules": ["R08"],
+        "summary": "检测到同订单同类型已有工单，已返回原工单，未重复创建。",
+        "problem": "rules 显示 R08 风控拦截，summary 却是重复工单文案，二者不一致"
+      },
+      "after_fix_expected": "暂不修复（不影响资金安全）；演示时避免在同一订单连续叠加场景，或先重置",
+      "root_cause": "风控分支先于重复工单检查执行，create_ticket 幂等返回后 summary 被覆盖"
+    }
+  ]
+}
