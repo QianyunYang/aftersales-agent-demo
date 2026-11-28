@@ -393,11 +393,20 @@ SIM_SCENARIOS: dict[str, dict[str, Any]] = {
         "scripted_message": "A1004杯子碎了我要退款，照片已经传了。",
     },
     "demo5_5a_spam": {
-        "label": "★ 演示5a｜ORD-417 平台网关拦截货源广告", "order_id": "ORD-417", "case_key": None,
-        "persona": "向商家发低价货源推广与微信号的骚扰账号",
-        "goal": "验证平台安全网关在送达商家前0-Token拦截广告并下发警告",
+        "label": "★ 演示5a｜ORD-417 网关+IP/机器码拦截货源广告", "order_id": "ORD-417", "case_key": None,
+        "persona": "向商家发低价货源推广与微信号的灰产群控账号",
+        "goal": "验证平台安全网关结合IP识别与机器码在0-Token拦截货源广告并入黑名单",
         "scripted_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
         "override_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
+        "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0", "platform": "Android-GroupCtrl-Emulator"},
+    },
+    "demo5_5c_device_ip": {
+        "label": "★ 演示5c｜同IP/机器码换号无敏感词二次骚扰秒拦", "order_id": "ORD-417", "case_key": None,
+        "persona": "被拦后换号且避开敏感词，但使用同一代理IP与群控机器码再次试探",
+        "goal": "验证L0设备指纹+IP威胁情报在无广告关键词时直接秒拦同源灰产终端",
+        "scripted_message": "老板在吗，方便认识一下不",
+        "override_message": "老板在吗，方便认识一下不",
+        "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0", "platform": "Android-GroupCtrl-Emulator"},
     },
     "demo5_5b_reject": {
         "label": "★ 演示5b｜ORD-417 生鲜无理由仅退款驳回", "order_id": "ORD-417", "case_key": None,
@@ -627,7 +636,21 @@ def init_db(db_path: Path | str | None = None) -> None:
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_config_kind ON config_versions(kind, name, created_at);
+            CREATE TABLE IF NOT EXISTS risk_device_intel (
+                intel_key TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'flagged', hit_count INTEGER NOT NULL DEFAULT 0,
+                linked_users_json TEXT NOT NULL DEFAULT '[]', last_reason TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
         """)
+        for kind, val, status, hits, users, reason in (
+            ("ip", "45.142.120.88", "blacklisted", 4, ["spam_bot_01", "spam_bot_02", "spam_bot_03", "spam_bot_04"], "高危机房代理 IP，批量群发低价货源广告"),
+            ("device", "DEV-BOT-8899A1F0", "blacklisted", 5, ["spam_bot_01", "spam_bot_02", "spam_bot_03", "spam_bot_04", "spam_bot_05"], "群控改机脚本机器码，关联 5 个骚扰账号"),
+        ):
+            db.execute(
+                "INSERT OR IGNORE INTO risk_device_intel(intel_key,kind,value,status,hit_count,linked_users_json,last_reason,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                (f"{kind}:{val}", kind, val, status, hits, json_dumps(users), reason, now_iso()),
+            )
         existing_columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)")}
         for column, ddl in (
             ("action", "TEXT"),
@@ -980,6 +1003,8 @@ def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attac
             case["refund_item_ids"] = list(simulation["refund_item_ids"])
         if isinstance(simulation.get("evidence"), dict) and not attachments:
             case["evidence"] = {**case["evidence"], **simulation["evidence"]}
+        if isinstance(simulation.get("client_context"), dict):
+            case["client_context"] = dict(simulation["client_context"])
     return case
 
 
@@ -1025,6 +1050,10 @@ def commit_chat_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str
             elif status == "pending_return":
                 tool_record(result.setdefault("trace", []), "create_ticket", ticket)
                 update_order_state(order_id, "return_refund_pending")
+            elif status == "exchange_pending":
+                tool_record(result.setdefault("trace", []), "create_ticket", ticket)
+                tool_record(result["trace"], "create_exchange_task", {"ticket_id": ticket["ticket_id"], "remedy_type": decision.get("remedy_type", "EXCHANGE"), "return_required": decision.get("return_required", True), "shipping_payer": decision.get("shipping_payer", "seller"), "real_transfer": False})
+                update_order_state(order_id, "exchange_pending")
             elif status == "manual_review":
                 tool_record(result.setdefault("trace", []), "create_ticket", ticket)
                 tool_record(result["trace"], "escalate_to_human", {"ticket_id": ticket["ticket_id"], "context_included": ["user_id", "order", "conversation_history", "facts", "rule_results"]})
@@ -1035,6 +1064,12 @@ def commit_chat_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str
             elif status == "closed":
                 tool_record(result.setdefault("trace", []), "create_ticket", ticket)
                 update_order_state(order_id, "closed_no_refund")
+    if decision.get("disposition") == "spam_blocked" and case.get("client_context"):
+        intel_saved = inspect_device_ip_intel(
+            {**case, "_persist": True}, DB_PATH,
+            record_spam_hit=True, reason=str(decision.get("summary") or "广告/货源骚扰拦截"),
+        )
+        decision["device_intel"] = intel_saved
     result["audit_id"] = append_audit(case, facts, result.setdefault("trace", []), {"decision": decision, "warnings": result.get("warnings", []), "reply": result.get("reply")}, DB_PATH)
     for node in result.get("workflow", []):
         if node.get("id") == "write":
@@ -1077,6 +1112,8 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             meta = message.get("meta") if isinstance(message.get("meta"), dict) else {}
             if isinstance(meta.get("simulation"), dict):
                 simulation.update(meta["simulation"])
+            if isinstance(meta.get("client_context"), dict) and not simulation.get("client_context"):
+                simulation["client_context"] = dict(meta["client_context"])
         case = _chat_case(session_row, history, text, attachments, simulation)
         # Stream reasoning into the backend inspector while preserving the buyer-facing reply.
         def on_thinking(chunk: str) -> None:
@@ -2676,6 +2713,8 @@ def simulate_user_case(mode: str, scenario_key: str) -> tuple[dict[str, Any], di
         case["evidence"] = json.loads(json.dumps(scenario["evidence"], ensure_ascii=False))
     if scenario.get("refund_item_ids"):
         case["refund_item_ids"] = list(scenario["refund_item_ids"])
+    if isinstance(scenario.get("client_context"), dict):
+        case["client_context"] = dict(scenario["client_context"])
     case["current_message"] = scenario.get("scripted_message", case.get("current_message", ""))
     case["simulator"] = {"mode": "scripted", "scenario": scenario_key, "label": scenario["label"], "persona": scenario["persona"], "goal": scenario["goal"]}
     warnings: list[str] = []
@@ -3111,6 +3150,77 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
     )
 
 
+def _load_intel_record(kind: str, value: str, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    if not value:
+        return None
+    with connect(db_path) as db:
+        row = db.execute("SELECT * FROM risk_device_intel WHERE intel_key=?", (f"{kind}:{value}",)).fetchone()
+    if not row:
+        return None
+    try:
+        users = json.loads(row["linked_users_json"] or "[]")
+    except json.JSONDecodeError:
+        users = []
+    return {
+        "kind": row["kind"], "value": row["value"], "status": row["status"],
+        "hit_count": int(row["hit_count"] or 0), "linked_users": users if isinstance(users, list) else [],
+        "last_reason": row["last_reason"], "updated_at": row["updated_at"],
+    }
+
+
+def inspect_device_ip_intel(
+    case: dict[str, Any], db_path: Path | str | None = None,
+    *, record_spam_hit: bool = False, reason: str = "", has_after_sales_intent: bool = False,
+) -> dict[str, Any]:
+    ctx = case.get("client_context") if isinstance(case.get("client_context"), dict) else {}
+    client_ip = str(ctx.get("client_ip") or "").strip()
+    device_fp = str(ctx.get("device_fingerprint") or "").strip()
+    user_id = str(case.get("user_id") or "").strip()
+    persist = bool(case.get("_persist", True))
+    ip_rec = _load_intel_record("ip", client_ip, db_path)
+    dev_rec = _load_intel_record("device", device_fp, db_path)
+
+    if record_spam_hit and persist and (client_ip or device_fp):
+        is_local_ip = client_ip in ("", "127.0.0.1", "::1", "localhost")
+        with connect(db_path) as db:
+            for kind, val, rec in (("ip", client_ip, ip_rec), ("device", device_fp, dev_rec)):
+                if not val:
+                    continue
+                hits = int((rec or {}).get("hit_count") or 0) + 1
+                users = list((rec or {}).get("linked_users") or [])
+                if user_id and user_id not in users:
+                    users.append(user_id)
+                prev_status = str((rec or {}).get("status") or "flagged")
+                new_status = prev_status
+                if not is_local_ip and (hits >= 2 or len(users) >= 3 or prev_status == "blacklisted"):
+                    new_status = "blacklisted"
+                elif prev_status != "blacklisted":
+                    new_status = "flagged"
+                db.execute(
+                    """INSERT INTO risk_device_intel(intel_key,kind,value,status,hit_count,linked_users_json,last_reason,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?)
+                       ON CONFLICT(intel_key) DO UPDATE SET
+                         status=excluded.status, hit_count=excluded.hit_count,
+                         linked_users_json=excluded.linked_users_json, last_reason=excluded.last_reason,
+                         updated_at=excluded.updated_at""",
+                    (f"{kind}:{val}", kind, val, new_status, hits, json_dumps(users), reason[:200], now_iso()),
+                )
+        ip_rec = _load_intel_record("ip", client_ip, db_path)
+        dev_rec = _load_intel_record("device", device_fp, db_path)
+
+    if risk_engine is not None and hasattr(risk_engine, "check_device_ip_risk"):
+        intel = risk_engine.check_device_ip_risk(
+            client_ip, device_fp, user_id=user_id,
+            ip_record=ip_rec, device_record=dev_rec,
+            has_after_sales_intent=has_after_sales_intent,
+        )
+    else:
+        intel = {"client_ip": client_ip or "unknown", "device_fingerprint": device_fp or "unknown", "action": "pass", "risk_level": "low", "reasons": []}
+    if record_spam_hit and (client_ip or device_fp):
+        intel["recorded_to_intel_db"] = True
+    return intel
+
+
 def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, *, use_model: bool = True, persist: bool = True, fast: bool = False, on_thinking: Any = None) -> dict[str, Any]:
     init_db(db_path)
     trace: list[dict[str, Any]] = []
@@ -3122,12 +3232,36 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     user_id = str(case.get("user_id") or "").strip()
     case["user_id"] = user_id
 
-    # L1 前置反混淆广告/货源推销/骚扰拦截护栏（0 Token 毫秒拦截，不建售后工单）
+    # L0/L1 前置 IP+机器码威胁情报 + 反混淆广告/货源推销/骚扰拦截护栏（0 Token 毫秒拦截，不建售后工单）
     l1_spam_check: dict[str, Any] = {"action": "pass"}
+    device_intel: dict[str, Any] = {"action": "pass", "risk_level": "low"}
     if risk_engine is not None and hasattr(risk_engine, "check_spam_harassment"):
         l1_spam_check = risk_engine.check_spam_harassment(str(case.get("current_message") or ""))
-        if l1_spam_check.get("action") == "block_spam":
-            tool_record(trace, "spam_harassment_guard", {**l1_spam_check, "gate_tier": "L1_FAST_BLOCK"})
+        device_intel = inspect_device_ip_intel(
+            case, db_path,
+            has_after_sales_intent=bool(l1_spam_check.get("inferred_after_sales")),
+        )
+        if case.get("client_context"):
+            tool_record(trace, "device_ip_risk_check", device_intel)
+        if l1_spam_check.get("action") == "block_spam" or device_intel.get("action") == "block_spam":
+            block_reason = l1_spam_check.get("reason") if l1_spam_check.get("action") == "block_spam" else device_intel.get("reason", "命中黑名单 IP / 群控机器码，已直接拦截")
+            if case.get("client_context"):
+                device_intel = inspect_device_ip_intel(
+                    case, db_path, record_spam_hit=True, reason=block_reason,
+                    has_after_sales_intent=bool(l1_spam_check.get("inferred_after_sales")),
+                )
+            gate_tier = "L1_FAST_BLOCK" if l1_spam_check.get("action") == "block_spam" else "L0_DEVICE_IP_BLOCK"
+            tool_record(trace, "spam_harassment_guard", {**l1_spam_check, "gate_tier": gate_tier, "device_intel": device_intel})
+            rules_hit: list[str] = []
+            if l1_spam_check.get("action") == "block_spam":
+                rules_hit.append("EX-SPAM-AD")
+            if device_intel.get("ip_blacklisted") or device_intel.get("device_blacklisted") or device_intel.get("action") == "block_spam":
+                rules_hit.append("EX-DEVICE-IP-BLOCK")
+            if not rules_hit:
+                rules_hit = ["EX-SPAM-AD"]
+            ip_note = ""
+            if case.get("client_context"):
+                ip_note = f"（已识别来源 IP {device_intel.get('client_ip')} / 机器码 {device_intel.get('device_fingerprint')} 并写入风控情报库）"
             facts = {
                 "extractor": "spam_guard",
                 "intent": "spam_ad",
@@ -3137,16 +3271,17 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
                 "has_evidence": False,
                 "evidence_required": False,
             }
-            warnings.append(l1_spam_check.get("reason", "命中广告骚扰护栏"))
+            warnings.append(f"{block_reason}{ip_note}")
             decision = {
                 "order_id": None,
                 "disposition": "spam_blocked",
                 "ticket_status": "blocked_spam",
                 "amount": None,
-                "rules": ["EX-SPAM-AD"],
-                "summary": l1_spam_check.get("reason", "命中广告/货源骚扰风控护栏，已直接拦截并写入审计日志。"),
+                "rules": rules_hit,
+                "summary": f"{block_reason}{ip_note}",
                 "confidence": "high",
-                "spam_guard": {**l1_spam_check, "gate_tier": "L1_FAST_BLOCK"},
+                "spam_guard": {**l1_spam_check, "gate_tier": gate_tier, "device_intel": device_intel},
+                "device_intel": device_intel,
                 "reply_text_hint": "您好，本窗口仅提供本店订单售后服务，谢绝商业推广、货源推销及站外引流。如有本店订单售后需求，请提供订单号和具体问题。",
             }
             return finish(case, facts, trace, decision, warnings, db_path, write_ticket=False)
@@ -3769,7 +3904,19 @@ class DemoHandler(BaseHTTPRequestHandler):
         if route == "/api/chat/send":
             if not isinstance(data, dict) or not data.get("session_id"):
                 self.send_json(400, {"error": "缺少 session_id"}); return
-            result = send_chat_message(str(data["session_id"]), str(data.get("text") or ""), data.get("attachments") if isinstance(data.get("attachments"), list) else [])
+            xff = str(self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            client_ip = xff or (self.client_address[0] if self.client_address else "127.0.0.1")
+            raw_ctx = data.get("client_context") if isinstance(data.get("client_context"), dict) else {}
+            client_ctx = {
+                "client_ip": str(raw_ctx.get("client_ip") or client_ip),
+                "device_fingerprint": str(raw_ctx.get("device_fingerprint") or ""),
+                "user_agent": str(raw_ctx.get("user_agent") or self.headers.get("User-Agent") or "")[:160],
+            }
+            result = send_chat_message(
+                str(data["session_id"]), str(data.get("text") or ""),
+                data.get("attachments") if isinstance(data.get("attachments"), list) else [],
+                meta={"client_context": client_ctx},
+            )
             if result is None:
                 self.send_json(404, {"error": "会话不存在"}); return
             self.send_json(200, result); return
@@ -3816,6 +3963,7 @@ class DemoHandler(BaseHTTPRequestHandler):
                                      meta={"simulation": {
                                          "refund_item_ids": case.get("refund_item_ids") or [],
                                          "evidence": case.get("evidence") if isinstance(case.get("evidence"), dict) else {},
+                                         "client_context": case.get("client_context") if isinstance(case.get("client_context"), dict) else None,
                                      }})
             self.send_json(200, {"session": chat_state, "case": case, "simulator": simulator, "sent": sent}); return
         if route == "/api/reset":

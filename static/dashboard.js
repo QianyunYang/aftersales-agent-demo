@@ -284,7 +284,7 @@ const RULE_NAMES = {
   'R06': '无理由除外/超期', 'R07': '价保退差', 'R08': '高风险冻结转人工',
   'R09': '超自动额度转人工', 'R10': '情绪/要求转人工', 'R11': '发错货核对库存',
   'R12': '满减分摊重算', 'R13': '超窗切质保换新', 'EX-STOCK-IMAGE': '网图水印鉴假',
-  'EX-SPAM-AD': '反广告安全网关', 'EX-OFF-PLATFORM': '站外导流冻结',
+  'EX-SPAM-AD': '反广告安全网关', 'EX-DEVICE-IP-BLOCK': 'IP/机器码黑产拦截', 'EX-OFF-PLATFORM': '站外导流冻结',
   'EX-EVIDENCE': '质量缺证补证', 'EX-EVIDENCE-MISMATCH': '图文不一致复核',
   'EX-ITEM-CLARIFY': '多商品拆退确认', 'EX-TOOL-TIMEOUT': '工具超时安全降级',
   'R-DUPLICATE-STATE': '幂等防重拦截',
@@ -318,6 +318,8 @@ function renderProvenanceBox(meta) {
   const ticketTag = d.ticket_id ? `<span class="prov-tag">工单 ${esc(d.ticket_id)}</span>` : '';
   const auditTag = meta.audit_id ? `<span class="prov-tag">审计 ${esc(meta.audit_id)}</span>` : '';
   const kbTag = kbList.length ? `<span class="prov-tag">依据 ${esc(kbList.join(', '))}</span>` : '';
+  const devIntel = d.device_intel || (d.spam_guard && d.spam_guard.device_intel) || null;
+  const devLine = devIntel && (devIntel.client_ip || devIntel.device_fingerprint) ? `<div class="prov-calc">终端风控指纹：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）｜ 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.device_blacklisted || devIntel.ip_blacklisted ? ' ｜ 已入黑名单' : devIntel.recorded_to_intel_db ? ' ｜ 已留痕风控库' : ''}${devIntel.linked_accounts ? ` ｜ 关联${devIntel.linked_accounts}账号` : ''}</div>` : '';
   return `
     <div class="provenance-box">
       <div class="provenance-head">
@@ -326,6 +328,7 @@ function renderProvenanceBox(meta) {
       </div>
       ${ruleTags ? `<div class="provenance-row"><span>引用规则：</span>${ruleTags}</div>` : ''}
       ${calcLine}
+      ${devLine}
       <div class="provenance-row">${ticketTag}${auditTag}${kbTag}</div>
     </div>`;
 }
@@ -506,6 +509,11 @@ function renderInspector(result) {
   const bh = decision.buyer_history && decision.buyer_history.signals ? decision.buyer_history.signals : null;
   const bhLevel = bh ? (bh.triggered ? 'high' : (bh.return_rate >= 0.3 ? 'mid' : 'low')) : '';
   const bhBanner = bh ? `<div class="buyer-risk-line ${bhLevel}">买家风控画像：近30天 ${bh.completed_orders_count}单退${bh.returned_orders_count}单(${Math.round((bh.return_rate || 0) * 100)}%) · 仅退款${bh.valid_refund_only_cases_count}次 · 名单:${esc(bh.risk_list_status)}${bh.verified_item_swap_flag ? ' · 有调包记录' : ''}</div>` : '';
+  const devIntel = decision.device_intel || (decision.spam_guard && decision.spam_guard.device_intel) || null;
+  const devLevel = devIntel ? (devIntel.risk_level === 'high' ? 'high' : (devIntel.risk_level === 'mid' ? 'mid' : 'low')) : '';
+  const devBanner = devIntel && (devIntel.client_ip || devIntel.device_fingerprint)
+    ? `<div class="buyer-risk-line ${devLevel}">终端指纹风控：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）· 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.ip_blacklisted || devIntel.device_blacklisted ? ' · 已命中黑名单' : devIntel.recorded_to_intel_db ? ' · 已留痕风控库' : ''}${devIntel.linked_accounts ? ` · 关联${devIntel.linked_accounts}账号` : ''}</div>`
+    : '';
   $('#decisionCard').innerHTML = `
     <div class="top">
       <span class="decision-tag">${esc(judgeMode === 'llm' ? 'LLM 判定' : judgeMode === 'rule_fallback' ? 'LLM 回退' : '规则判定')}</span>
@@ -514,6 +522,7 @@ function renderInspector(result) {
     </div>
     <div class="decision-summary">${esc(decision.summary || '')}</div>
     ${bhBanner}
+    ${devBanner}
     ${decision.counterfactual ? `<div class="counterfactual">下一步：${esc(decision.counterfactual)}</div>` : ''}
     ${decision.retention ? `<div class="retention">挽单建议：${esc(decision.retention.suggestion)}</div>` : ''}
     ${(decision.state_before || decision.state_after) ? `<div class="state-change">状态变化：${esc(STATUS_LABEL[decision.state_before] || decision.state_before || 'none')} → ${esc(STATUS_LABEL[decision.state_after] || decision.state_after || 'none')}</div>` : ''}
@@ -550,6 +559,8 @@ const TOOL_LABEL = {
   calc_refund_amount: ['算法A确定性退款重算', '计价引擎'],
   policy_gate: ['规则条款确定性判定', '规则引擎'],
   check_risk: ['独立风控引擎打分', '风控引擎'],
+  device_ip_risk_check: ['IP与设备机器码风控', '终端情报'],
+  spam_harassment_guard: ['平台反广告安全网关', '安全网关'],
   l1_spam_guard: ['L1平台反广告快检', '安全网关'],
   l2_l3_spam_guard: ['L2/L3深度反骚扰检测', '安全网关'],
   llm_judge: ['判别LLM复核裁决', 'LLM判别'],
@@ -625,8 +636,13 @@ function summarizeToolStep(step) {
   if (t === 'escalate_to_human') {
     return `工单 ${r.ticket_id || ''} 已冻结自动打款并入人工队列`;
   }
-  if (t === 'l1_spam_guard' || t === 'l2_l3_spam_guard') {
-    return r.action === 'block' ? `拦截广告骚扰 · ${r.reason || ''}`.slice(0, 48) : (r.action === 'warn_off_platform' ? '站外导流转人工' : '通过安全检查');
+  if (t === 'device_ip_risk_check') {
+    const ipTag = r.ip_type === 'proxy_datacenter' ? '高危代理机房' : (r.ip_type === 'local_demo' ? '本地演示' : '常规IP');
+    const st = (r.ip_blacklisted || r.device_blacklisted) ? '命中黑名单' : (r.risk_level === 'mid' ? '观察期' : '正常');
+    return `IP ${r.client_ip || '-'}(${ipTag}) · 机器码 ${r.device_fingerprint || '-'} · ${st}${r.linked_accounts ? ` · 关联${r.linked_accounts}账号` : ''}`;
+  }
+  if (t === 'spam_harassment_guard' || t === 'l1_spam_guard' || t === 'l2_l3_spam_guard') {
+    return (r.action === 'block' || r.action === 'block_spam' || r.gate_tier) ? `拦截骚扰广告 · ${r.reason || ''}`.slice(0, 56) : (r.action === 'warn_off_platform' ? '站外导流转人工' : '通过安全检查');
   }
   return JSON.stringify(r).slice(0, 80);
 }
@@ -669,15 +685,39 @@ function renderToolTimeline(steps) {
   }).join('');
 }
 
+function getClientDeviceFingerprint() {
+  try {
+    const cached = localStorage.getItem('aftersales_demo_dev_fp');
+    if (cached) return cached;
+  } catch (_) {}
+  const raw = [
+    navigator.userAgent || '', navigator.platform || '', navigator.language || '',
+    `${screen.width}x${screen.height}x${screen.colorDepth}`,
+    Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+  ].join('|');
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const fp = 'DEV-' + (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  try { localStorage.setItem('aftersales_demo_dev_fp', fp); } catch (_) {}
+  return fp;
+}
+
 async function sendMessage() {
   if (!currentSessionId) { alert('请先在左侧选择一个订单。'); return; }
   const text = $('#messageInput').value.trim();
   if (!text && !pendingFile) { $('#chatStatus').textContent = '请输入消息或选择图片/视频。'; return; }
   const attachments = pendingFile ? [pendingFile.payload] : [];
+  const client_context = {
+    device_fingerprint: getClientDeviceFingerprint(),
+    user_agent: navigator.userAgent || '',
+  };
   const btn = $('#sendBtn');
   btn.disabled = true;
   try {
-    const result = await api('/api/chat/send', { method: 'POST', body: JSON.stringify({ session_id: currentSessionId, text, attachments }) });
+    const result = await api('/api/chat/send', { method: 'POST', body: JSON.stringify({ session_id: currentSessionId, text, attachments, client_context }) });
     $('#messageInput').value = '';
     clearPendingFile();
     $('#chatStatus').textContent = '已发送，客服正在处理…';

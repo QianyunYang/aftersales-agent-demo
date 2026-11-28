@@ -241,6 +241,37 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
         self.assertGreaterEqual(len(app.latest_state(self.db)["audits"]), 1)
 
+    def test_device_ip_intel_blocks_repeat_spammer_even_without_ad_keywords(self):
+        # 1. Known proxy IP + bot device fingerprint sends low-price supply ad -> blocked & recorded
+        ad_case = {
+            "user_id": "spam_bot_09",
+            "current_message": "老板，低价货源一件代发，加微信 wx_factory8899",
+            "conversation_history": [],
+            "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0"},
+        }
+        r1 = self.run_case(ad_case)
+        self.assertEqual(r1["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", r1["decision"]["rules"])
+        self.assertIn("EX-DEVICE-IP-BLOCK", r1["decision"]["rules"])
+        self.assertTrue(r1["decision"]["device_intel"]["ip_blacklisted"])
+        self.assertTrue(r1["decision"]["device_intel"]["device_blacklisted"])
+        # 2. Same device/IP switches account and sends benign probe with NO ad keywords -> L0 blocks immediately
+        probe_case = {
+            "user_id": "new_burner_99",
+            "current_message": "老板在吗，方便认识一下不",
+            "conversation_history": [],
+            "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0"},
+        }
+        r2 = self.run_case(probe_case)
+        self.assertEqual(r2["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-DEVICE-IP-BLOCK", r2["decision"]["rules"])
+        self.assertEqual(r2["decision"]["spam_guard"]["gate_tier"], "L0_DEVICE_IP_BLOCK")
+        # 3. Clean normal residential IP/device with normal order request passes
+        clean_case = dict(app.DEMO_CASES["unshipped"])
+        clean_case["client_context"] = {"client_ip": "113.87.160.12", "device_fingerprint": "DEV-CLEAN-001"}
+        r3 = self.run_case(clean_case)
+        self.assertEqual(r3["decision"]["disposition"], "refund_only")
+
     def test_spam_qq_group_lure_without_order_blocked(self):
         case = {
             "user_id": "spam_bot_03",

@@ -65,7 +65,12 @@ RISK_CONFIG = {
             "退款", "退货", "换货", "补发", "破损", "坏了", "质量问题", "发错货",
             "少件", "没发货", "物流", "价保", "签收", "订单", "快递", "裂纹", "故障"
         ],
-        "trusted_min_account_age_days": 30
+        "trusted_min_account_age_days": 30,
+        "blacklisted_ips": ["45.142.120.88", "185.220.101.47", "103.214.168.22"],
+        "blacklisted_ip_prefixes": ["45.142.120.", "185.220.101.", "103.214.168."],
+        "blacklisted_devices": ["DEV-BOT-8899A1F0", "DEV-FARM-7731C9E2"],
+        "max_linked_accounts_per_device": 3,
+        "auto_blacklist_spam_hits": 2
     }
 }
 
@@ -650,6 +655,124 @@ def check_spam_harassment(
         "rule_id": None,
         "detection_layer": "L1_PASS",
         "reason": "正常售后消息" + ("（已对买家手机号脱敏留痕，未触发广告误杀）" if phones else ""),
+    }
+
+
+def check_device_ip_risk(
+    client_ip: str = "",
+    device_fingerprint: str = "",
+    *,
+    user_id: str = "",
+    ip_record: Optional[Dict] = None,
+    device_record: Optional[Dict] = None,
+    has_after_sales_intent: bool = False,
+) -> Dict:
+    """
+    L0 IP 与设备指纹（机器码）威胁情报核验：
+    - 识别已知代理机房/灰产 C 段 IP 与群控改机机器码；
+    - 识别同一设备/IP 在本地风控库中的黑名单状态、关联多账号数与历史骚扰命中次数；
+    - 本地回环 IP (127.0.0.1 / ::1) 仅留痕观察，不因测试演示误封正常订单操作。
+    """
+    cfg = RISK_CONFIG["spam_harassment"]
+    ip = str(client_ip or "").strip()
+    dev = str(device_fingerprint or "").strip()
+    is_local_ip = ip in ("", "127.0.0.1", "::1", "localhost")
+
+    ip_rec = ip_record if isinstance(ip_record, dict) else {}
+    dev_rec = device_record if isinstance(device_record, dict) else {}
+
+    ip_in_static = bool(ip and (
+        ip in cfg.get("blacklisted_ips", [])
+        or any(ip.startswith(pref) for pref in cfg.get("blacklisted_ip_prefixes", []))
+    ))
+    dev_in_static = bool(dev and dev in cfg.get("blacklisted_devices", []))
+
+    ip_hits = int(ip_rec.get("hit_count") or 0)
+    dev_hits = int(dev_rec.get("hit_count") or 0)
+    ip_users = list(ip_rec.get("linked_users") or [])
+    dev_users = list(dev_rec.get("linked_users") or [])
+    if user_id:
+        if ip and user_id not in ip_users:
+            ip_users_preview = ip_users + [user_id]
+        else:
+            ip_users_preview = ip_users
+        if dev and user_id not in dev_users:
+            dev_users_preview = dev_users + [user_id]
+        else:
+            dev_users_preview = dev_users
+    else:
+        ip_users_preview = ip_users
+        dev_users_preview = dev_users
+
+    max_linked = int(cfg.get("max_linked_accounts_per_device", 3))
+    auto_hits = int(cfg.get("auto_blacklist_spam_hits", 2))
+
+    ip_blacklisted = (not is_local_ip) and (
+        ip_in_static
+        or str(ip_rec.get("status") or "") == "blacklisted"
+        or ip_hits >= auto_hits
+    )
+    device_blacklisted = (
+        dev_in_static
+        or str(dev_rec.get("status") or "") == "blacklisted"
+        or ((not is_local_ip) and dev_hits >= auto_hits)
+    )
+    multi_account_cluster = (not is_local_ip) and (
+        len(dev_users_preview) >= max_linked or len(ip_users_preview) >= max_linked + 1
+    )
+
+    if ip_in_static or ip_blacklisted:
+        ip_type = "proxy_datacenter"
+    elif is_local_ip:
+        ip_type = "local_demo"
+    else:
+        ip_type = "residential"
+
+    reasons: List[str] = []
+    if ip_in_static:
+        reasons.append(f"命中已知灰产/机房代理 IP（{ip}）")
+    elif ip_blacklisted:
+        reasons.append(f"IP（{ip}）因历史广告骚扰命中 {ip_hits} 次已自动拉黑")
+    if dev_in_static:
+        reasons.append(f"命中群控/改机脚本黑名单机器码（{dev}）")
+    elif device_blacklisted:
+        reasons.append(f"机器码（{dev}）因历史广告骚扰命中 {dev_hits} 次已自动拉黑")
+    if multi_account_cluster:
+        reasons.append(f"同源设备/IP 关联 {max(len(dev_users_preview), len(ip_users_preview))} 个账号，存在群控风险")
+
+    triggered = ip_blacklisted or device_blacklisted or multi_account_cluster
+    if triggered and not has_after_sales_intent:
+        action = "block_spam"
+        risk_level = "high"
+        rule_id = "EX-DEVICE-IP-BLOCK"
+    elif triggered:
+        action = "flag"
+        risk_level = "high"
+        rule_id = "EX-DEVICE-IP-BLOCK"
+    elif dev_hits > 0 or ip_hits > 0:
+        action = "observe"
+        risk_level = "mid"
+        rule_id = None
+        reasons.append(f"该终端历史触发过 {max(ip_hits, dev_hits)} 次风控预警，处于重点观察期")
+    else:
+        action = "pass"
+        risk_level = "low"
+        rule_id = None
+
+    return {
+        "client_ip": ip or "unknown",
+        "device_fingerprint": dev or "unknown",
+        "ip_type": ip_type,
+        "ip_blacklisted": ip_blacklisted,
+        "device_blacklisted": device_blacklisted,
+        "linked_accounts": max(len(dev_users), len(ip_users)),
+        "spam_hit_count": max(ip_hits, dev_hits),
+        "risk_level": risk_level,
+        "action": action,
+        "rule_id": rule_id,
+        "detection_layer": "L0_DEVICE_IP_INTEL",
+        "reasons": reasons,
+        "reason": "；".join(reasons) if reasons else "IP 与设备机器码画像正常",
     }
 
 # ===================== 加分项：凭证风控（Mock版） =====================
