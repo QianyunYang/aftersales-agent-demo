@@ -494,9 +494,20 @@ def check_spam_harassment(
     has_off_platform_contact = bool(wechat_ids or qq_ids or urls)
     has_any_contact = bool(phones or wechat_ids or qq_ids or urls)
 
-    # L2 多模态图片广告/二维码/报价单检测
+    # L2 多模态图片广告/二维码/报价单检测（同时对图片转写文字跑反混淆广告词与联系方式识别）
     visual_text = str(multimodal_summary or "").strip()
+    visual_norm = _normalize_for_spam_check(visual_text) if visual_text else ""
+    visual_lower = visual_norm.lower()
     visual_ad_hits = [kw for kw in cfg.get("visual_ad_keywords", []) if kw in visual_text] if visual_text else []
+    visual_text_ad_hits = [kw for kw in cfg["ad_keywords"] if kw.lower() in visual_lower] if visual_norm else []
+    visual_phones = re.findall(r"(?<!\d)1[3-9]\d{9}(?!\d)", visual_norm) if visual_norm else []
+    for kw in visual_text_ad_hits:
+        if kw not in visual_ad_hits:
+            visual_ad_hits.append(kw)
+    for vp in visual_phones:
+        tag = f"image_phone:{_mask_phone(vp)}"
+        if tag not in masked_contacts:
+            masked_contacts.append(tag)
 
     # L3 LLM 语义兜底信号（专治绕过词库的隐晦黑话）
     llm_sig = llm_spam_signal or {}

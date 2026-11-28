@@ -2109,10 +2109,12 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
             "intent": facts.get("intent"),
             "spam_or_ad_detected": bool(facts.get("spam_or_ad_detected")),
         }
-        if gate.get("run_deep_check") or llm_spam_signal["spam_or_ad_detected"] or llm_spam_signal["intent"] == "spam_ad":
+        if gate.get("run_deep_check") or llm_spam_signal["spam_or_ad_detected"] or llm_spam_signal["intent"] == "spam_ad" or bool(multimodal.get("summary")):
+            # 反广告检测只看「当前这一轮」是否有正当售后意图，不沿用历史会话的退款意图（防止先聊售后后发纯广告图逃逸）
+            current_only_intent = offline_extract({"current_message": case.get("current_message", ""), "conversation_history": []}).get("intent")
             deep_spam = risk_engine.check_spam_harassment(
                 str(case.get("current_message") or ""),
-                has_after_sales_intent=facts.get("intent") not in (None, "other", "spam_ad"),
+                has_after_sales_intent=current_only_intent not in (None, "other", "spam_ad"),
                 multimodal_summary=str(multimodal.get("summary") or ""),
                 llm_spam_signal=llm_spam_signal,
             )
@@ -2226,7 +2228,7 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
         if (external_risk.get("spam_guard") or {}).get("action") == "warn_off_platform":
             rules_hit.append("EX-OFF-PLATFORM")
             summary_msg = "检测到会话夹带站外导流/私联诱导信息，为保障交易安全，售后仅在平台内处理；已冻结自动赔付并转人工复核。"
-            reply_hint = "为保障您的资金与交易安全，本店售后及退款均需在平台内完成，不支持站外联系或私下转账。我已为您保留订单售后记录并转人工客服核实处理。"
+            reply_hint = "为保障您的资金与交易安全，本店售后及退款均需在平台官方渠道内完成，切勿引导站外联系。我已为您保留订单售后记录并转人工客服核实处理。"
             decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=summary_msg, reply_text_hint=reply_hint, rules=rules_hit)
         else:
             decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=f"检测到需要复核的风控信号（风险分 {risk_score}），已冻结自动赔付并转人工；风控命中不等同于认定用户违规。", rules=rules_hit)

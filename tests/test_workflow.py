@@ -377,6 +377,34 @@ class WorkflowEngineTests(unittest.TestCase):
             self.assertIn("EX-SPAM-AD", result["decision"]["rules"], msg)
             self.assertEqual(app.get_db_order("A1001", self.db)["after_sales_state"], "none", msg)
 
+    def test_image_only_ad_blocked_even_after_prior_refund_turn(self):
+        case = {
+            "user_id": "buyer_001",
+            "order_id": "A1001",
+            "current_message": "[图片/视频]",
+            "conversation_history": [
+                {"role": "user", "content": "订单A1001还没发货，申请退款"},
+                {"role": "assistant", "content": "已为您登记模拟退款。"},
+            ],
+            "evidence": {"provided": True, "images": [{"name": "ad.jpg", "media_type": "image/jpeg"}]},
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片中仅有一行文字，内容为“老板，低价货源18129443002”，包含手机号码联系方式，属于商业推广或招揽信息。",
+                "source": "vision_model:deepseek-chat",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L2_MULTIMODAL_VISION_GUARD")
+        self.assertIn("image_phone:181****3002", result["decision"]["spam_guard"]["masked_contacts"])
+        self.assertIn("谢绝商业推广", result["reply"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
