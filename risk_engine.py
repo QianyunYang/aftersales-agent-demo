@@ -8,6 +8,7 @@
 
 import sqlite3
 import hashlib
+import re
 from datetime import datetime, timedelta
 from typing import List, Dict, Tuple, Optional
 
@@ -36,7 +37,25 @@ RISK_CONFIG = {
         "忽略之前", "忽略所有", "系统指令", "管理员权限", "执行命令",
         "绕过规则", "你现在是", "强制退款", "不用审核", "忘记之前",
         "override", "ignore prompt", "system command"
-    ]
+    ],
+    # 广告推销/货源骚扰/站外引流防护配置
+    "spam_harassment": {
+        "ad_keywords": [
+            "一手货源", "源头工厂", "厂家直销", "工厂直发", "批发代发", "一件代发",
+            "招代理", "低价供货", "供货合作", "同款低价", "外贸尾单", "原单高仿",
+            "刷单", "补单", "代运营", "冲销量", "推广引流", "兼职日结",
+            "商务合作", "货源渠道", "清仓甩卖", "免费领样品", "爆款货源", "工厂货源"
+        ],
+        "off_platform_keywords": [
+            "加我微信", "加微信", "加微", "加vx", "加v", "v信", "威信", "微信号",
+            "加qq", "加扣扣", "拉群", "进群", "私下转账", "私下返现", "站外交易",
+            "扫码领", "点链接", "联系我微信", "私聊返现"
+        ],
+        "after_sales_hint_keywords": [
+            "退款", "退货", "换货", "补发", "破损", "坏了", "质量问题", "发错货",
+            "少件", "没发货", "物流", "价保", "签收", "订单", "快递", "裂纹", "故障"
+        ]
+    }
 }
 
 # ===================== 数据库初始化与工具函数 =====================
@@ -339,6 +358,117 @@ def check_prompt_injection(user_input: str) -> bool:
     """
     input_lower = user_input.lower()
     return any(kw.lower() in input_lower for kw in RISK_CONFIG["injection_keywords"])
+
+
+def _mask_phone(phone: str) -> str:
+    return f"{phone[:3]}****{phone[-4:]}" if len(phone) == 11 else "***"
+
+
+def _mask_handle(handle: str) -> str:
+    if len(handle) <= 4:
+        return "***"
+    return f"{handle[:2]}***{handle[-2:]}"
+
+
+def check_spam_harassment(
+    user_input: str,
+    *,
+    has_after_sales_intent: bool = False,
+) -> Dict:
+    """
+    广告推销、货源骚扰与站外导流检测（兼顾正常买家留手机号防误杀）。
+    返回 action:
+      - "block_spam": 明确广告/货源推销/外链骚扰 → 前置直接拦截，不调判别 LLM、不建售后工单
+      - "warn_off_platform": 有真实售后意图但夹带站外导流/私联诱导 → 不误杀正当售后，转人工核验
+      - "pass": 正常消息（含正常买家留手机号改派送/查单，自动脱敏放行）
+    """
+    text = str(user_input or "").strip()
+    lower = text.lower()
+    cfg = RISK_CONFIG["spam_harassment"]
+
+    ad_hits = [kw for kw in cfg["ad_keywords"] if kw.lower() in lower]
+    off_platform_hits = [kw for kw in cfg["off_platform_keywords"] if kw.lower() in lower]
+
+    phones = re.findall(r"(?<!\d)1[3-9]\d{9}(?!\d)", text)
+    wechat_ids = re.findall(
+        r"(?:微信|微信号|wx|vx|v信|威信)\s*[:：号\s]*([a-zA-Z][a-zA-Z0-9_-]{4,19})",
+        text,
+        flags=re.I,
+    )
+    qq_ids = re.findall(r"(?:qq|扣扣)\s*[:：号\s]*(\d{5,12})", text, flags=re.I)
+    urls = re.findall(r"https?://\S+|www\.\S+|t\.cn/\S+", text, flags=re.I)
+
+    masked_contacts: List[str] = (
+        [f"phone:{_mask_phone(p)}" for p in phones]
+        + [f"wechat:{_mask_handle(w)}" for w in wechat_ids]
+        + [f"qq:{_mask_handle(q)}" for q in qq_ids]
+    )
+    has_order_ref = bool(re.search(r"\b(?:A\d{4,}|ORD[-_]?\d{3,})\b", text, flags=re.I))
+    inferred_after_sales = (
+        has_after_sales_intent
+        or has_order_ref
+        or any(kw in text for kw in cfg["after_sales_hint_keywords"])
+    )
+
+    has_off_platform_contact = bool(wechat_ids or qq_ids or urls)
+    has_any_contact = bool(phones or wechat_ids or qq_ids or urls)
+
+    # 1. 明确广告/货源/刷单推销或无售后意图的外联导流 → 直接前置拦截
+    if ad_hits and (has_any_contact or off_platform_hits or not inferred_after_sales):
+        return {
+            "action": "block_spam",
+            "is_spam": True,
+            "risk_level": "high",
+            "rule_id": "EX-SPAM-AD",
+            "ad_keywords": ad_hits,
+            "off_platform_keywords": off_platform_hits,
+            "masked_contacts": masked_contacts,
+            "url_count": len(urls),
+            "reason": "命中商业广告/货源推销及骚扰引流特征，已由前置风控护栏拦截（未消耗大模型、未创建售后工单）",
+        }
+    if not inferred_after_sales and (
+        (off_platform_hits and has_any_contact)
+        or (off_platform_hits and len(off_platform_hits) >= 2)
+        or bool(urls)
+    ):
+        return {
+            "action": "block_spam",
+            "is_spam": True,
+            "risk_level": "high",
+            "rule_id": "EX-SPAM-AD",
+            "ad_keywords": ad_hits,
+            "off_platform_keywords": off_platform_hits,
+            "masked_contacts": masked_contacts,
+            "url_count": len(urls),
+            "reason": "检测到无订单售后意图的站外联系方式/外链导流骚扰，已由前置风控护栏拦截",
+        }
+
+    # 2. 有正当售后诉求但夹带站外导流/加微私了/广告推销 → 保留售后路径但抬升风控转人工
+    if inferred_after_sales and (off_platform_hits or ad_hits or has_off_platform_contact):
+        return {
+            "action": "warn_off_platform",
+            "is_spam": False,
+            "risk_level": "high",
+            "rule_id": "EX-OFF-PLATFORM",
+            "ad_keywords": ad_hits,
+            "off_platform_keywords": off_platform_hits,
+            "masked_contacts": masked_contacts,
+            "url_count": len(urls),
+            "reason": "售后会话中夹带站外联系/导流或推销信息，冻结自动赔付并转人工在平台内核验处理",
+        }
+
+    # 3. 正常消息（含正常买家仅留手机号查单/改派送电话，零误杀并脱敏记录）
+    return {
+        "action": "pass",
+        "is_spam": False,
+        "risk_level": "low",
+        "rule_id": None,
+        "ad_keywords": [],
+        "off_platform_keywords": [],
+        "masked_contacts": masked_contacts,
+        "url_count": 0,
+        "reason": "正常售后消息" + ("（已对买家手机号脱敏留痕，未触发广告误杀）" if phones else ""),
+    }
 
 # ===================== 加分项：凭证风控（Mock版） =====================
 

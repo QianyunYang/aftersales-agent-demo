@@ -227,6 +227,60 @@ class WorkflowEngineTests(unittest.TestCase):
         node_types = {node["type"] for node in app.WORKFLOW_NODES}
         self.assertTrue({"code", "tool", "ifelse", "loop", "llm"}.issubset(node_types))
 
+    def test_spam_supplier_ad_with_wechat_blocked_without_ticket(self):
+        case = {
+            "user_id": "spam_bot_01",
+            "current_message": "老板你好，我们是深圳源头工厂一手货源一件代发，爆款低价供货，加我微信 wx_factory8899 详聊！",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertIsNone(result["decision"].get("ticket_id"))
+        self.assertNotIn("wx_factory8899", result["reply"]["text"])
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+        self.assertGreaterEqual(len(app.latest_state(self.db)["audits"]), 1)
+
+    def test_spam_qq_group_lure_without_order_blocked(self):
+        case = {
+            "user_id": "spam_bot_03",
+            "current_message": "你好，加QQ 88776655 进群免费领内部优惠券！",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertIn("qq:88***55", result["decision"]["spam_guard"]["masked_contacts"])
+
+    def test_spam_brushing_ad_with_phone_and_url_blocked_and_masked(self):
+        case = {
+            "user_id": "spam_bot_02",
+            "current_message": "专业淘宝刷单补单代运营冲销量，电话13812345678，点链接 https://t.cn/promo999 领方案",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        guard = result["decision"]["spam_guard"]
+        self.assertIn("phone:138****5678", guard["masked_contacts"])
+        self.assertNotIn("13812345678", str(guard))
+
+    def test_normal_buyer_sharing_phone_number_not_false_positive(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "你好，订单A1001还没发货，我新手机号是13987654321，不想要了申请全额退款。"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "refund_only")
+        self.assertIn("R02", result["decision"]["rules"])
+        self.assertNotIn("EX-SPAM-AD", result["decision"]["rules"])
+
+    def test_legit_order_with_off_platform_wechat_lure_escalates_human(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "订单A1001还没发货我要退款，别走平台了加我微信 wx_private99 私下转账返现吧"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R08", result["decision"]["rules"])
+        self.assertIn("EX-OFF-PLATFORM", result["decision"]["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()
