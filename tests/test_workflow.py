@@ -302,6 +302,37 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertTrue(r3["decision"]["device_intel"]["same_device_multi"])
         self.assertEqual(set(r3["decision"]["device_intel"]["linked_user_list"]), {"mall_clone_A", "mall_clone_B", "mall_clone_C"})
 
+    def test_cherry_evidence_image_reuse_passes_first_order_and_blocks_second_order(self):
+        cherry_img = str(app.ROOT / "static" / "products" / "rotten_cherry.jpg")
+        # 1. First buyer (ORD-405) uploads rotten cherry photo -> passes & approves return_refund
+        c1 = {
+            "user_id": "B002", "order_id": "ORD-405",
+            "current_message": "ORD-405 智利车厘子收到很多烂果坏果，刚拍了照片，申请退货退款。",
+            "conversation_history": [],
+            "evidence": {
+                "provided": True, "description": "车厘子坏果腐烂实拍照片", "sufficient": True,
+                "images": [{"name": "rotten_cherry.jpg", "media_type": "image/jpeg", "local_path": cherry_img}],
+            },
+        }
+        r1 = self.run_case(c1)
+        self.assertEqual(r1["decision"]["disposition"], "return_refund")
+        self.assertEqual(r1["decision"]["amount"], 168.0)
+        # 2. Second buyer (A1008) uploads THE EXACT SAME cherry photo -> SHA-256 collision freezes payout!
+        c2 = {
+            "user_id": "buyer_008", "order_id": "A1008",
+            "current_message": "订单A1008的智利车厘子坏果烂了，这是刚拍的照片，申请退货退款。",
+            "conversation_history": [],
+            "evidence": {
+                "provided": True, "description": "车厘子坏果照片", "sufficient": True,
+                "images": [{"name": "rotten_cherry.jpg", "media_type": "image/jpeg", "local_path": cherry_img}],
+            },
+        }
+        r2 = self.run_case(c2)
+        self.assertEqual(r2["decision"]["disposition"], "human_review")
+        self.assertIn("EX-IMAGE-REUSE", r2["decision"]["rules"])
+        self.assertTrue(r2["decision"]["image_reuse"]["reused"])
+        self.assertEqual(r2["decision"]["image_reuse"]["matched_order_id"], "ORD-405")
+
     def test_spam_qq_group_lure_without_order_blocked(self):
         case = {
             "user_id": "spam_bot_03",

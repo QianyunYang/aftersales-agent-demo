@@ -283,7 +283,7 @@ const RULE_NAMES = {
   'R03': '在途拦截引导', 'R04': '质量问题退货', 'R05': '七天无理由',
   'R06': '无理由除外/超期', 'R07': '价保退差', 'R08': '高风险冻结转人工',
   'R09': '超自动额度转人工', 'R10': '情绪/要求转人工', 'R11': '发错货核对库存',
-  'R12': '满减分摊重算', 'R13': '超窗切质保换新', 'EX-STOCK-IMAGE': '网图水印鉴假',
+  'R12': '满减分摊重算', 'R13': '超窗切质保换新', 'EX-STOCK-IMAGE': '网图水印鉴假', 'EX-IMAGE-REUSE': '凭证跨单复用撞库',
   'EX-SPAM-AD': '反广告安全网关', 'EX-DEVICE-IP-BLOCK': 'IP/机器码黑产拦截', 'EX-OFF-PLATFORM': '站外导流冻结',
   'EX-EVIDENCE': '质量缺证补证', 'EX-EVIDENCE-MISMATCH': '图文不一致复核',
   'EX-ITEM-CLARIFY': '多商品拆退确认', 'EX-TOOL-TIMEOUT': '工具超时安全降级',
@@ -320,6 +320,8 @@ function renderProvenanceBox(meta) {
   const kbTag = kbList.length ? `<span class="prov-tag">依据 ${esc(kbList.join(', '))}</span>` : '';
   const devIntel = d.device_intel || (d.spam_guard && d.spam_guard.device_intel) || null;
   const devLine = devIntel && (devIntel.client_ip || devIntel.device_fingerprint) ? `<div class="prov-calc">终端风控指纹：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）｜ 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.device_blacklisted || devIntel.ip_blacklisted ? ' ｜ 已入黑名单' : devIntel.recorded_to_intel_db ? ' ｜ 已留痕风控库' : ''}${devIntel.linked_accounts ? ` ｜ 关联${devIntel.linked_accounts}账号` : ''}</div>` : '';
+  const imgReuse = d.image_reuse && d.image_reuse.reused ? d.image_reuse : null;
+  const reuseLine = imgReuse ? `<div class="prov-calc">凭证哈希查重：⚠️ 撞库命中历史订单 ${esc(imgReuse.matched_order_id || '')}（买家 ${esc(imgReuse.matched_buyer_name || imgReuse.matched_user_id || '')}）｜ SHA-256 ${esc(String(imgReuse.sha256 || '').slice(0, 12))}…</div>` : '';
   return `
     <div class="provenance-box">
       <div class="provenance-head">
@@ -329,6 +331,7 @@ function renderProvenanceBox(meta) {
       ${ruleTags ? `<div class="provenance-row"><span>引用规则：</span>${ruleTags}</div>` : ''}
       ${calcLine}
       ${devLine}
+      ${reuseLine}
       <div class="provenance-row">${ticketTag}${auditTag}${kbTag}</div>
     </div>`;
 }
@@ -515,6 +518,10 @@ function renderInspector(result) {
   const devBanner = devIntel && (devIntel.client_ip || devIntel.device_fingerprint)
     ? `<div class="buyer-risk-line ${devLevel}">终端指纹风控：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）· 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.multi_account_malicious ? ` · ⚠️ 同源多号恶意警告(${devIntel.linked_accounts}账号${esc(devUsersStr)})` : (devIntel.ip_blacklisted || devIntel.device_blacklisted ? ' · 已命中黑名单' : (devIntel.linked_accounts ? ` · 已记录${devIntel.linked_accounts}账号${esc(devUsersStr)}` : ''))}</div>`
     : '';
+  const ir = decision.image_reuse && decision.image_reuse.reused ? decision.image_reuse : null;
+  const irBanner = ir
+    ? `<div class="buyer-risk-line high">⚠️ 凭证跨单复用撞库：SHA-256(${esc(String(ir.sha256 || '').slice(0, 12))}…) 与历史订单 ${esc(ir.matched_order_id)}（${esc(ir.matched_buyer_name || ir.matched_user_id)}）完全一致，已冻结赔付</div>`
+    : '';
   $('#decisionCard').innerHTML = `
     <div class="top">
       <span class="decision-tag">${esc(judgeMode === 'llm' ? 'LLM 判定' : judgeMode === 'rule_fallback' ? 'LLM 回退' : '规则判定')}</span>
@@ -524,6 +531,7 @@ function renderInspector(result) {
     <div class="decision-summary">${esc(decision.summary || '')}</div>
     ${bhBanner}
     ${devBanner}
+    ${irBanner}
     ${decision.counterfactual ? `<div class="counterfactual">下一步：${esc(decision.counterfactual)}</div>` : ''}
     ${decision.retention ? `<div class="retention">挽单建议：${esc(decision.retention.suggestion)}</div>` : ''}
     ${(decision.state_before || decision.state_after) ? `<div class="state-change">状态变化：${esc(STATUS_LABEL[decision.state_before] || decision.state_before || 'none')} → ${esc(STATUS_LABEL[decision.state_after] || decision.state_after || 'none')}</div>` : ''}
@@ -557,6 +565,7 @@ const TOOL_LABEL = {
   query_logistics: ['查询物流签收轨迹', '物流服务'],
   query_buyer_history: ['查询30天买家风控画像', '风控账本'],
   verify_evidence: ['校验售后凭证完备性', '证据核查'],
+  check_image_reuse: ['凭证图片跨单哈希查重', '防盗图库'],
   calc_refund_amount: ['算法A确定性退款重算', '计价引擎'],
   policy_gate: ['规则条款确定性判定', '规则引擎'],
   check_risk: ['独立风控引擎打分', '风控引擎'],
@@ -605,6 +614,10 @@ function summarizeToolStep(step) {
   if (t === 'verify_evidence') {
     return r.sufficient ? '凭证充分' : (r.provided ? '已提交待核' : '未提供凭证');
   }
+  if (t === 'check_image_reuse') {
+    if (r.reused) return `⚠️ 撞库！与订单 ${r.matched_order_id}（${r.matched_buyer_name || r.matched_user_id}）图片完全一致 (SHA-256: ${String(r.sha256 || '').slice(0, 10)}…)`;
+    return `查重通过 · 首次上传已登记指纹 (SHA-256: ${String(r.sha256 || '').slice(0, 10)}…)`;
+  }
   if (t === 'multimodal_check') {
     if (!r.has_multimodal) return '无图片/视频附件';
     return `${(r.modalities || []).join('/')} · ${(r.summary || '已识别').slice(0, 40)}`;
@@ -652,7 +665,7 @@ function summarizeToolStep(step) {
 function toolStepTone(step) {
   if (step.status === 'running') return 'running';
   const r = step.result && typeof step.result === 'object' ? step.result : {};
-  if (r.error || r.ok === false || r.action === 'block' || r.status === 'conflict' || r.risk_level === 'high') return 'bad';
+  if (r.error || r.ok === false || r.reused === true || r.action === 'block' || r.action === 'block_spam' || r.status === 'conflict' || r.risk_level === 'high') return 'bad';
   if (r.action === 'ESCALATE_TO_HUMAN' || r.action === 'REQUEST_EVIDENCE' || r.action === 'REJECT' || (Array.isArray(r.triggers) && r.triggers.length) || r.status === 'uncertain') return 'warn';
   return 'ok';
 }

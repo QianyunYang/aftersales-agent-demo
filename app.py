@@ -79,6 +79,7 @@ BUYER_PROFILES: dict[str, dict[str, str]] = {
     "buyer_005": {"name": "沈听澜", "phone": "135****3128", "address": "上海市长宁区 **路 66 号"},
     "buyer_006": {"name": "顾言川", "phone": "133****5720", "address": "上海市闵行区 **路 33 号"},
     "buyer_007": {"name": "苏晚晴", "phone": "132****8846", "address": "上海市普陀区 **路 9 号"},
+    "buyer_008": {"name": "陈小橘", "phone": "139****5521", "address": "北京市朝阳区望京SOHO T2 1808"},
 }
 # 赛题验收数据集（feat/mock-test-data v4.0）与基础演示数据共存。
 PRODUCTS.update({str(p["product_id"]): p for p in MOCK_PRODUCTS})
@@ -297,6 +298,15 @@ SEED_ORDERS: list[dict[str, Any]] = [
         "goods_amount": 89.0, "shipping_fee": 0.0, "discount_amount": 0.0, "paid_amount": 89.0,
         "after_sales_state": "none", "price_protection": {"current_unit_price": 89.0, "eligible_until": "2026-11-25T23:59:59+08:00"},
     },
+    {
+        "order_id": "A1008", "user_id": "buyer_008", "created_at": "2026-11-25T10:00:00+08:00",
+        "paid_at": "2026-11-25T10:03:00+08:00", "paid": True, "payment_status": "paid",
+        "shipment_status": "delivered", "delivered_at": "2026-11-27T11:30:00+08:00",
+        "logistics": {"carrier": "顺丰冷链", "tracking_no": "SF-CHERRY-1008", "events": [{"time": "2026-11-27T11:30:00+08:00", "status": "已签收"}]},
+        "items": [{"product_id": "PROD-FR-201", "name": "智利进口车厘子 JJ级 2kg 冷链礼盒", "category": "鲜活易腐", "quantity": 1, "unit_price": 168.0}],
+        "goods_amount": 168.0, "shipping_fee": 0.0, "discount_amount": 0.0, "paid_amount": 168.0,
+        "after_sales_state": "none", "price_protection": {"current_unit_price": 168.0, "eligible_until": "2026-12-05T23:59:59+08:00"},
+    },
 ]
 
 DEMO_CASES: dict[str, dict[str, Any]] = {    "unshipped": {
@@ -424,6 +434,22 @@ SIM_SCENARIOS: dict[str, dict[str, Any]] = {
         "scripted_message": "你好，在不在呀？",
         "sim_user_id": "mall_clone_C",
         "client_context": {"client_ip": "112.90.44.18", "device_fingerprint": "DEV-CLUSTER-9921"},
+    },
+    "demo5_img_1": {
+        "label": "★ 盗图查重1｜ORD-405 车厘子坏果首次上传(通过)", "order_id": "ORD-405", "case_key": None,
+        "persona": "收到坏果车厘子的真实买家，首次上传实拍坏果照片申请售后",
+        "goal": "首次上传坏果图通过SHA-256查重，正常批准退货退款¥168并登记图片哈希指纹",
+        "scripted_message": "ORD-405 智利车厘子收到很多烂果坏果，刚拍了实拍照片，申请退货退款。",
+        "evidence": {"provided": True, "description": "车厘子坏果腐烂实拍照片", "sufficient": True, "suspected_fabricated": False},
+        "evidence_image": "rotten_cherry.jpg",
+    },
+    "demo5_img_2": {
+        "label": "★ 盗图查重2｜A1008 另一买家复用同图(撞库拦截)", "order_id": "A1008", "case_key": None,
+        "persona": "另一笔车厘子订单的买家，盗用ORD-405同一张坏果图申请退款",
+        "goal": "SHA-256撞库命中历史订单ORD-405，触发EX-IMAGE-REUSE冻结自动赔付并转人工复核",
+        "scripted_message": "订单A1008的智利车厘子坏果烂了，这是刚拍的照片，申请退货退款。",
+        "evidence": {"provided": True, "description": "车厘子坏果照片", "sufficient": True, "suspected_fabricated": False},
+        "evidence_image": "rotten_cherry.jpg",
     },
     "demo5_5b_reject": {
         "label": "★ 演示5b｜ORD-417 生鲜无理由仅退款驳回", "order_id": "ORD-417", "case_key": None,
@@ -659,6 +685,11 @@ def init_db(db_path: Path | str | None = None) -> None:
                 linked_users_json TEXT NOT NULL DEFAULT '[]', last_reason TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS evidence_image_hashes (
+                image_sha256 TEXT NOT NULL, order_id TEXT NOT NULL, user_id TEXT NOT NULL,
+                filename TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+                PRIMARY KEY (image_sha256, order_id)
+            );
         """)
         for kind, val, status, hits, users, reason in (
             ("ip", "45.142.120.88", "blacklisted", 4, ["spam_bot_01", "spam_bot_02", "spam_bot_03", "spam_bot_04"], "高危机房代理 IP，批量群发低价货源广告"),
@@ -796,6 +827,8 @@ def clear_demo_state(db_path: Path | str | None = None) -> None:
         db.execute("DELETE FROM tickets")
         db.execute("DELETE FROM chat_messages")
         db.execute("DELETE FROM chat_sessions")
+        db.execute("DELETE FROM evidence_image_hashes")
+        db.execute("DELETE FROM risk_device_intel WHERE intel_key NOT IN ('ip:45.142.120.88','device:DEV-BOT-8899A1F0')")
         for order in [*SEED_ORDERS, *MOCK_ORDERS]:
             initial_state = str(order.get("after_sales_state") or "none")
             db.execute("UPDATE orders SET state=?,payload_json=?,updated_at=? WHERE order_id=?",
@@ -958,7 +991,8 @@ def save_chat_attachment(attachment: dict[str, Any]) -> dict[str, Any]:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / filename
     path.write_bytes(raw)
-    return {"id": uuid.uuid4().hex[:10], "name": name, "media_type": media_type, "size": len(raw), "url": "/uploads/" + filename, "local_path": str(path)}
+    sha256 = hashlib.sha256(raw).hexdigest()
+    return {"id": uuid.uuid4().hex[:10], "name": name, "media_type": media_type, "size": len(raw), "url": "/uploads/" + filename, "local_path": str(path), "sha256": sha256}
 
 
 def _buyer_risk_from_history(user_id: str, history_override: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1093,6 +1127,13 @@ def commit_chat_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str
         )
         if is_spam_hit or intel_saved.get("multi_account_malicious") or intel_saved.get("linked_accounts", 0) >= 1:
             decision["device_intel"] = intel_saved
+    if order_id:
+        reuse_saved = check_evidence_image_reuse(
+            {**case, "_persist": True, "_intel_db_path": str(DB_PATH)},
+            order_id, DB_PATH, record=True,
+        )
+        if reuse_saved.get("reused"):
+            decision["image_reuse"] = reuse_saved
     result["audit_id"] = append_audit(case, facts, result.setdefault("trace", []), {"decision": decision, "warnings": result.get("warnings", []), "reply": result.get("reply")}, DB_PATH)
     for node in result.get("workflow", []):
         if node.get("id") == "write":
@@ -2961,6 +3002,18 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
                             blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None)
     if risk_score >= int(merchant.get("high_risk_threshold", 70)):
         ext_risk = case.get("_external_risk") or {}
+        img_reuse = ext_risk.get("image_reuse") or {}
+        if img_reuse.get("reused"):
+            matched_oid = img_reuse.get("matched_order_id", "历史订单")
+            matched_uid = img_reuse.get("matched_user_id", "")
+            sha_short = str(img_reuse.get("sha256") or "")[:12]
+            msg = f"检测到凭证图片（SHA-256: {sha_short}…）与历史订单 {matched_oid}（用户 {matched_uid}）上传的图片完全一致，存在一图多用/跨单盗图索赔风险，已冻结自动赔付并转人工复核。"
+            reply_hint = "已收到您上传的照片，系统核查到该凭证图片与此前其他订单的售后图片完全重复，暂无法直接自动通过退赔。为保障核实准确，麻烦您补充商品问题部位与本单快递面单同框的现场实拍原图或视频，我已同步转交人工客服复核。"
+            return set_decision(
+                "human_review", ["R08", "R-09", "EX-IMAGE-REUSE"], msg,
+                reply_text_hint=reply_hint, blocked_actions=["AUTO_APPROVE_REFUND"],
+                remedy_type=None, image_reuse=img_reuse,
+            )
         wm = ext_risk.get("stock_watermark") or {}
         if wm.get("detected"):
             wm_tags = "、".join(wm.get("matches") or [])
@@ -3179,6 +3232,71 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         f"已核对订单 {order.get('order_id')}，暂未明确具体原因；请说明是商品质量/破损问题、七天无理由退货、仅退款还是价保退差。",
         reply_text_hint=f"已为您核对到订单 {order.get('order_id')}，请问遇到的是商品质量/破损问题，还是想申请七天无理由退货或价保呢？",
     )
+
+
+def check_evidence_image_reuse(
+    case: dict[str, Any], order_id: str, db_path: Path | str | None = None, *, record: bool = False,
+) -> dict[str, Any]:
+    """跨订单凭证图片 SHA-256 哈希查重：首次上传自动登记指纹库，其他订单再次上传同图立即命中 EX-IMAGE-REUSE。"""
+    items = detect_multimodal(case).get("items") or []
+    hashes: list[tuple[str, str]] = []
+    seen_local: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sha = str(item.get("sha256") or "").strip().lower()
+        name = str(item.get("name") or "")
+        if not sha:
+            src = _attachment_source_path(item)
+            if src and src.exists():
+                try:
+                    sha = hashlib.sha256(src.read_bytes()).hexdigest().lower()
+                except OSError:
+                    sha = ""
+        if sha and sha not in seen_local:
+            seen_local.add(sha)
+            hashes.append((sha, name))
+    if not hashes:
+        return {"reused": False, "checked_count": 0, "message": "无待查重图片"}
+
+    intel_db = case.get("_intel_db_path") or db_path
+    user_id = str(case.get("user_id") or "").strip()
+    persist = bool(case.get("_persist", True))
+    with connect(intel_db) as db:
+        for sha, fname in hashes:
+            row = db.execute(
+                "SELECT order_id, user_id, filename, created_at FROM evidence_image_hashes WHERE image_sha256=? AND order_id!=? ORDER BY created_at ASC LIMIT 1",
+                (sha, str(order_id)),
+            ).fetchone()
+            if row:
+                matched_oid = row["order_id"]
+                matched_uid = row["user_id"]
+                matched_name = (BUYER_PROFILES.get(str(matched_uid)) or {}).get("name") or matched_uid
+                return {
+                    "reused": True,
+                    "checked_count": len(hashes),
+                    "rule_id": "EX-IMAGE-REUSE",
+                    "sha256": sha,
+                    "filename": fname,
+                    "matched_order_id": matched_oid,
+                    "matched_user_id": matched_uid,
+                    "matched_buyer_name": matched_name,
+                    "matched_at": row["created_at"],
+                    "message": f"凭证图片（SHA-256: {sha[:12]}…）与历史订单 {matched_oid}（买家 {matched_name}）上传图片完全一致，疑似跨单复用盗图",
+                }
+        if record and persist and order_id:
+            for sha, fname in hashes:
+                db.execute(
+                    "INSERT OR IGNORE INTO evidence_image_hashes(image_sha256,order_id,user_id,filename,created_at) VALUES(?,?,?,?,?)",
+                    (sha, str(order_id), user_id, fname[:120], now_iso()),
+                )
+    return {
+        "reused": False,
+        "checked_count": len(hashes),
+        "sha256": hashes[0][0],
+        "recorded": bool(record and persist and order_id),
+        "message": f"图片 SHA-256（{hashes[0][0][:12]}…）查重通过，首次上传已写入防盗图指纹库",
+    }
 
 
 def _load_intel_record(kind: str, value: str, db_path: Path | str | None = None) -> dict[str, Any] | None:
@@ -3500,6 +3618,14 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     evidence_sufficient = bool(evidence.get("sufficient", False)) or bool(evidence.get("provided", False) and evidence.get("description"))
     tool_record(trace, "verify_evidence", {"provided": bool(evidence.get("provided", False)), "sufficient": evidence_sufficient, "risk_flag": suspected_fake, "mode": "demo_metadata_only_not_image_forensics"})
 
+    image_reuse = check_evidence_image_reuse(case, order_id, db_path, record=bool(persist))
+    if image_reuse.get("checked_count"):
+        tool_record(trace, "check_image_reuse", image_reuse)
+        if image_reuse.get("reused"):
+            risk_score = 100
+            external_risk["image_reuse"] = image_reuse
+            warnings.append(image_reuse.get("message", "凭证图片跨单复用撞库"))
+
     case["_external_risk"] = external_risk
     case["_external_risk_spam_guard"] = external_risk.get("spam_guard")
     is_policy_order = order.get("_dataset") == "mock-v4"
@@ -3522,7 +3648,14 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
             decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary="已为你转接人工售后，并附上订单、对话摘要和已核查事实。", rules=["R10"])
         elif blacklisted or risk_score >= int(merchant.get("high_risk_threshold", 70)):
             rules_hit = ["R08"]
-            if (external_risk.get("spam_guard") or {}).get("action") == "warn_off_platform":
+            if (external_risk.get("image_reuse") or {}).get("reused"):
+                ir = external_risk["image_reuse"]
+                rules_hit.append("EX-IMAGE-REUSE")
+                sha_short = str(ir.get("sha256") or "")[:12]
+                summary_msg = f"检测到凭证图片（SHA-256: {sha_short}…）与历史订单 {ir.get('matched_order_id')}（买家 {ir.get('matched_buyer_name') or ir.get('matched_user_id')}）上传图片完全一致，存在跨单复用/盗图风险，已冻结自动赔付并转人工复核。"
+                reply_hint = "已收到您上传的照片，系统核查到该凭证图片与此前其他订单的售后图片完全重复，暂无法直接自动通过退赔。为保障核实准确，麻烦您补充商品问题部位与本单快递面单同框的现场实拍原图或视频，我已同步转交人工客服复核。"
+                decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=summary_msg, reply_text_hint=reply_hint, rules=rules_hit, image_reuse=ir)
+            elif (external_risk.get("spam_guard") or {}).get("action") == "warn_off_platform":
                 rules_hit.append("EX-OFF-PLATFORM")
                 summary_msg = "检测到会话夹带站外导流/私联诱导信息，为保障交易安全，售后仅在平台内处理；已冻结自动赔付并转人工复核。"
                 reply_hint = "为保障您的资金与交易安全，本店售后及退款均需在平台官方渠道内完成，切勿引导站外联系。我已为您保留订单售后记录并转人工客服核实处理。"
