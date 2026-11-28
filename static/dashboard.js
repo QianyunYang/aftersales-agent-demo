@@ -94,15 +94,25 @@ function renderOrderList() {
   $('#orderCount').textContent = `${orders.length}/${allOrders.length}`;
   const list = $('#orderList');
   if (!orders.length) { list.innerHTML = '<p class="empty">该筛选下暂无订单</p>'; return; }
-  list.innerHTML = orders.map((order) => `
-    <div class="order-card ${order.order_id === currentOrderId ? 'active' : ''}" data-order-id="${esc(order.order_id)}">
+  list.innerHTML = orders.map((order) => {
+    const hasSub = (order.item_count || 0) > 1;
+    const subPreview = hasSub && Array.isArray(order.order_items)
+      ? order.order_items.map((it) => {
+          const n = String(it.name || it.product_id || '商品');
+          return (n.length > 10 ? n.slice(0, 10) + '…' : n) + (it.quantity > 1 ? `×${it.quantity}` : '');
+        }).join(' + ')
+      : '';
+    return `
+    <div class="order-card ${order.order_id === currentOrderId ? 'active' : ''} ${hasSub ? 'has-suborders' : ''}" data-order-id="${esc(order.order_id)}">
       <div class="order-thumb">${order.product_image ? `<img src="${esc(order.product_image)}" alt="${esc(order.product_name)}">` : '<span>商品</span>'}</div>
       <div class="order-body">
         <div class="order-topline">
           <span class="oid">${esc(order.order_id)}</span>
+          ${hasSub ? `<span class="bundle-badge">📦 含${order.item_count}个子单</span>` : ''}
           <span class="amount">¥${Number(order.paid_amount || 0).toFixed(2)}</span>
         </div>
-        <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}${order.item_count > 1 ? ` <span class="ds-badge">共${order.item_count}件凑单</span>` : ''}</div>
+        <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}</div>
+        ${subPreview ? `<div class="suborder-preview" title="${esc(subPreview)}">子单：${esc(subPreview)}</div>` : ''}
         <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${riskBadgeHtml(order.buyer_risk)}</div>
         <div class="meta">
           <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
@@ -111,7 +121,8 @@ function renderOrderList() {
         </div>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
   list.querySelectorAll('.order-card').forEach((card) => {
     card.addEventListener('click', () => openOrderDetail(card.dataset.orderId));
   });

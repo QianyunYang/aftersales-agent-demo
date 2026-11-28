@@ -272,6 +272,9 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .bundle-item-chip button { padding: 1px 6px; border-radius: 4px; border: 1px solid #e6b8a5; background: #fff4ee; color: var(--accent); font-size: 9.5px; cursor: pointer; font-weight: 600; }
 .bundle-item-chip button:hover { background: var(--accent); color: #fff; }
 .bundle-gift-chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 6px; background: #fff8ea; border: 1px dashed #e7c98e; font-size: 9.8px; color: #8a5c14; }
+.order-card.has-suborders { border-left: 3px solid #4c6ef5; }
+.bundle-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; background: #edf2ff; border: 1px solid #bac8ff; color: #364fc7; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.suborder-preview { margin-top: 2px; font-size: 9.5px; color: #4c6ef5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .calc-trace { margin-top: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fbfaf7; padding: 7px 9px; }
 .calc-trace summary { cursor: pointer; color: var(--muted); font-size: 10.5px; }
