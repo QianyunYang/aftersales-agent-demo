@@ -2730,6 +2730,9 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         buyer_claims_rejected = bool(re.search(r"拒收|拒签|已拦截|拦截成功|退回去了|让快递退", buyer_msg_all))
         is_perishable = code in ("C08", "C10") or bool(attrs.get("is_perishable"))
         if is_perishable:
+            if evidence_sufficient or facts.get("has_evidence"):
+                msg = "已收到您上传的生鲜实拍照片。由于物流系统当前尚未回传签收状态，为避免误判，我已将订单、物流轨迹与您上传的实拍图一并转交人工优先核实坏果情况与赔付方案，请稍候。"
+                return set_decision("human_review", ["R-04"], msg, reply_text_hint=msg, blocked_actions=["AUTO_APPROVE_REFUND"])
             if buyer_claims_rejected:
                 msg = "您购买的生鲜冷链商品不支持个人原因无理由拒收，且系统当前查到的物流轨迹尚未回传拒收退回记录，暂无法自动退款。我已为您转人工客服核实快递拒收原因与冷链损耗责任；如果是因物流延误、破损或坏果拒收，请补充快递拒收凭证或现场照片。"
                 return set_decision("human_review", ["R-01", "R-04"], msg, reply_text_hint=msg, blocked_actions=["AUTO_APPROVE_REFUND"])

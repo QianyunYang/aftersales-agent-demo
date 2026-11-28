@@ -447,6 +447,36 @@ def should_run_deep_spam_check(
     }
 
 
+def _strip_negated_visual_clauses(text: str) -> str:
+    """剔除视觉模型摘要中“未出现二维码/没有报价单/不含推广海报”等否定句，避免L2反广告护栏误杀正常商品实拍图。"""
+    neg_pattern = re.compile(
+        r"(?:未出现|未发现|未见|未包含|未显示|未观察到|没有出现|没有发现|没有看到|不包含|不含|无明显|无任何|并非|不涉及|无二维码|无水印|不是广告|非广告|非推广)"
+    )
+    kept: List[str] = []
+    for sentence in re.split(r"[。！？!?\n；;]+", text):
+        seg = sentence.strip()
+        if not seg:
+            continue
+        # 若整句包含否定前缀，再按逗号细分，剔除被否定修饰的子句
+        if neg_pattern.search(seg):
+            sub_kept = []
+            neg_active = False
+            for sub in re.split(r"[，,]+", seg):
+                s = sub.strip()
+                if not s:
+                    continue
+                if neg_pattern.search(s):
+                    neg_active = True
+                    continue
+                if not neg_active:
+                    sub_kept.append(s)
+            if sub_kept:
+                kept.append("，".join(sub_kept))
+        else:
+            kept.append(seg)
+    return "。".join(kept)
+
+
 def check_spam_harassment(
     user_input: str,
     *,
@@ -494,8 +524,9 @@ def check_spam_harassment(
     has_off_platform_contact = bool(wechat_ids or qq_ids or urls)
     has_any_contact = bool(phones or wechat_ids or qq_ids or urls)
 
-    # L2 多模态图片广告/二维码/报价单检测（同时对图片转写文字跑反混淆广告词与联系方式识别）
-    visual_text = str(multimodal_summary or "").strip()
+    # L2 多模态图片广告/二维码/报价单检测（先剔除“未出现二维码/报价单”等否定句，再做反混淆广告词与联系方式识别）
+    visual_text_raw = str(multimodal_summary or "").strip()
+    visual_text = _strip_negated_visual_clauses(visual_text_raw) if visual_text_raw else ""
     visual_norm = _normalize_for_spam_check(visual_text) if visual_text else ""
     visual_lower = visual_norm.lower()
     visual_ad_hits = [kw for kw in cfg.get("visual_ad_keywords", []) if kw in visual_text] if visual_text else []

@@ -502,6 +502,31 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertEqual(res_302["decision"]["disposition"], "human_review")
         self.assertIn("R-10", res_302["decision"]["rules"])
 
+    def test_l2_vision_negated_ad_summary_never_false_positives_rotten_cherry_photo(self):
+        # 复现现场真实误杀：视觉模型描述烂车厘子并写“画面中未出现二维码、联系方式水印、报价单或商业推广海报”，绝不可误判为广告！
+        ord_202 = app.get_db_order("ORD-202", self.db)
+        case = {
+            "user_id": ord_202["user_id"],
+            "order_id": "ORD-202",
+            "current_message": "[图片/视频]",
+            "conversation_history": [{"role": "user", "content": "请退款"}],
+            "evidence": {"provided": True, "images": [{"name": "rotten_cherry.png", "media_type": "image/png"}]},
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片为白色容器内盛放的若干深红色樱桃，多数果实表面可见明显的浅褐色凹陷斑块、果肉外露及软化变质区域，部分果实带有绿色果梗。画面中未出现二维码、联系方式水印、报价单或商业推广海报等非售后凭证内容。",
+                "source": "vision_model:deepseek-chat",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertNotEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("已收到您上传的生鲜实拍照片", result["reply"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
