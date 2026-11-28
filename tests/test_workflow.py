@@ -272,6 +272,37 @@ class WorkflowEngineTests(unittest.TestCase):
         r3 = self.run_case(clean_case)
         self.assertEqual(r3["decision"]["disposition"], "refund_only")
 
+    def test_multiple_users_from_same_ip_or_device_trigger_malicious_warning(self):
+        # User A comes from a fresh IP + machine code -> 1 account, passes & recorded
+        u1 = {
+            "user_id": "mall_clone_A", "order_id": "ORD-417",
+            "current_message": "老板你好，请问店里发货快吗？", "conversation_history": [],
+            "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
+        }
+        r1 = self.run_case(u1)
+        self.assertNotEqual(r1["decision"]["disposition"], "spam_blocked")
+        # User B (different user_id!) from the SAME IP & machine code -> immediately triggers malicious multi-account warning!
+        u2 = {
+            "user_id": "mall_clone_B", "order_id": "ORD-417",
+            "current_message": "老板在吗，这款能便宜点吗？", "conversation_history": [],
+            "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
+        }
+        r2 = self.run_case(u2)
+        self.assertEqual(r2["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-DEVICE-IP-BLOCK", r2["decision"]["rules"])
+        self.assertTrue(r2["decision"]["device_intel"]["multi_account_malicious"])
+        self.assertEqual(set(r2["decision"]["device_intel"]["linked_user_list"]), {"mall_clone_A", "mall_clone_B"})
+        # User C switches IP but keeps the SAME machine code -> still caught and warned!
+        u3 = {
+            "user_id": "mall_clone_C", "order_id": "ORD-417",
+            "current_message": "你好，在不在呀？", "conversation_history": [],
+            "client_context": {"client_ip": "112.90.44.18", "device_fingerprint": "DEV-CLUSTER-9921"},
+        }
+        r3 = self.run_case(u3)
+        self.assertEqual(r3["decision"]["disposition"], "spam_blocked")
+        self.assertTrue(r3["decision"]["device_intel"]["same_device_multi"])
+        self.assertEqual(len(r3["decision"]["device_intel"]["linked_user_list"]), 3)
+
     def test_spam_qq_group_lure_without_order_blocked(self):
         case = {
             "user_id": "spam_bot_03",

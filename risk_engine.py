@@ -69,7 +69,7 @@ RISK_CONFIG = {
         "blacklisted_ips": ["45.142.120.88", "185.220.101.47", "103.214.168.22"],
         "blacklisted_ip_prefixes": ["45.142.120.", "185.220.101.", "103.214.168."],
         "blacklisted_devices": ["DEV-BOT-8899A1F0", "DEV-FARM-7731C9E2"],
-        "max_linked_accounts_per_device": 3,
+        "max_linked_accounts_per_device": 2,
         "auto_blacklist_spam_hits": 2
     }
 }
@@ -704,7 +704,7 @@ def check_device_ip_risk(
         ip_users_preview = ip_users
         dev_users_preview = dev_users
 
-    max_linked = int(cfg.get("max_linked_accounts_per_device", 3))
+    max_linked = int(cfg.get("max_linked_accounts_per_device", 2))
     auto_hits = int(cfg.get("auto_blacklist_spam_hits", 2))
 
     ip_blacklisted = (not is_local_ip) and (
@@ -717,9 +717,10 @@ def check_device_ip_risk(
         or str(dev_rec.get("status") or "") == "blacklisted"
         or ((not is_local_ip) and dev_hits >= auto_hits)
     )
-    multi_account_cluster = (not is_local_ip) and (
-        len(dev_users_preview) >= max_linked or len(ip_users_preview) >= max_linked + 1
-    )
+    same_ip_multi = (not is_local_ip) and len(ip_users_preview) >= max_linked
+    same_dev_multi = (not is_local_ip) and len(dev_users_preview) >= max_linked
+    multi_account_cluster = same_ip_multi or same_dev_multi
+    linked_user_list = list(dict.fromkeys(dev_users_preview + ip_users_preview))
 
     if ip_in_static or ip_blacklisted:
         ip_type = "proxy_datacenter"
@@ -729,19 +730,23 @@ def check_device_ip_risk(
         ip_type = "residential"
 
     reasons: List[str] = []
+    if same_ip_multi and same_dev_multi:
+        reasons.append(f"检测到同一 IP（{ip}）与同一机器码（{dev}）已切换 {len(linked_user_list)} 个不同用户账号（{'、'.join(linked_user_list)}），明显属于恶意多号干扰行为")
+    elif same_dev_multi:
+        reasons.append(f"检测到同一机器码（{dev}）已切换 {len(dev_users_preview)} 个不同用户账号（{'、'.join(dev_users_preview)}），即使更换 IP 仍判定为恶意多号干扰行为")
+    elif same_ip_multi:
+        reasons.append(f"检测到同一 IP（{ip}）已切换 {len(ip_users_preview)} 个不同用户账号（{'、'.join(ip_users_preview)}），明显属于恶意多号干扰行为")
     if ip_in_static:
         reasons.append(f"命中已知灰产/机房代理 IP（{ip}）")
     elif ip_blacklisted:
-        reasons.append(f"IP（{ip}）因历史广告骚扰命中 {ip_hits} 次已自动拉黑")
+        reasons.append(f"IP（{ip}）因历史恶意骚扰命中 {ip_hits} 次已自动拉黑")
     if dev_in_static:
         reasons.append(f"命中群控/改机脚本黑名单机器码（{dev}）")
     elif device_blacklisted:
-        reasons.append(f"机器码（{dev}）因历史广告骚扰命中 {dev_hits} 次已自动拉黑")
-    if multi_account_cluster:
-        reasons.append(f"同源设备/IP 关联 {max(len(dev_users_preview), len(ip_users_preview))} 个账号，存在群控风险")
+        reasons.append(f"机器码（{dev}）因历史恶意骚扰命中 {dev_hits} 次已自动拉黑")
 
     triggered = ip_blacklisted or device_blacklisted or multi_account_cluster
-    if triggered and not has_after_sales_intent:
+    if triggered and (multi_account_cluster or not has_after_sales_intent):
         action = "block_spam"
         risk_level = "high"
         rule_id = "EX-DEVICE-IP-BLOCK"
@@ -765,7 +770,11 @@ def check_device_ip_risk(
         "ip_type": ip_type,
         "ip_blacklisted": ip_blacklisted,
         "device_blacklisted": device_blacklisted,
-        "linked_accounts": max(len(dev_users), len(ip_users)),
+        "multi_account_malicious": multi_account_cluster,
+        "same_ip_multi": same_ip_multi,
+        "same_device_multi": same_dev_multi,
+        "linked_accounts": len(linked_user_list),
+        "linked_user_list": linked_user_list,
         "spam_hit_count": max(ip_hits, dev_hits),
         "risk_level": risk_level,
         "action": action,

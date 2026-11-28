@@ -511,8 +511,9 @@ function renderInspector(result) {
   const bhBanner = bh ? `<div class="buyer-risk-line ${bhLevel}">买家风控画像：近30天 ${bh.completed_orders_count}单退${bh.returned_orders_count}单(${Math.round((bh.return_rate || 0) * 100)}%) · 仅退款${bh.valid_refund_only_cases_count}次 · 名单:${esc(bh.risk_list_status)}${bh.verified_item_swap_flag ? ' · 有调包记录' : ''}</div>` : '';
   const devIntel = decision.device_intel || (decision.spam_guard && decision.spam_guard.device_intel) || null;
   const devLevel = devIntel ? (devIntel.risk_level === 'high' ? 'high' : (devIntel.risk_level === 'mid' ? 'mid' : 'low')) : '';
+  const devUsersStr = devIntel && Array.isArray(devIntel.linked_user_list) && devIntel.linked_user_list.length ? `（${devIntel.linked_user_list.join('、')}）` : '';
   const devBanner = devIntel && (devIntel.client_ip || devIntel.device_fingerprint)
-    ? `<div class="buyer-risk-line ${devLevel}">终端指纹风控：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）· 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.ip_blacklisted || devIntel.device_blacklisted ? ' · 已命中黑名单' : devIntel.recorded_to_intel_db ? ' · 已留痕风控库' : ''}${devIntel.linked_accounts ? ` · 关联${devIntel.linked_accounts}账号` : ''}</div>`
+    ? `<div class="buyer-risk-line ${devLevel}">终端指纹风控：IP ${esc(devIntel.client_ip || '-')}（${devIntel.ip_type === 'proxy_datacenter' ? '高危代理机房' : devIntel.ip_type === 'local_demo' ? '本地演示终端' : '普通IP'}）· 机器码 ${esc(devIntel.device_fingerprint || '-')}${devIntel.multi_account_malicious ? ` · ⚠️ 同源多号恶意警告(${devIntel.linked_accounts}账号${esc(devUsersStr)})` : (devIntel.ip_blacklisted || devIntel.device_blacklisted ? ' · 已命中黑名单' : (devIntel.linked_accounts ? ` · 已记录${devIntel.linked_accounts}账号${esc(devUsersStr)}` : ''))}</div>`
     : '';
   $('#decisionCard').innerHTML = `
     <div class="top">
@@ -638,8 +639,9 @@ function summarizeToolStep(step) {
   }
   if (t === 'device_ip_risk_check') {
     const ipTag = r.ip_type === 'proxy_datacenter' ? '高危代理机房' : (r.ip_type === 'local_demo' ? '本地演示' : '常规IP');
-    const st = (r.ip_blacklisted || r.device_blacklisted) ? '命中黑名单' : (r.risk_level === 'mid' ? '观察期' : '正常');
-    return `IP ${r.client_ip || '-'}(${ipTag}) · 机器码 ${r.device_fingerprint || '-'} · ${st}${r.linked_accounts ? ` · 关联${r.linked_accounts}账号` : ''}`;
+    const users = Array.isArray(r.linked_user_list) && r.linked_user_list.length ? `[${r.linked_user_list.join(', ')}]` : '';
+    const st = r.multi_account_malicious ? `⚠️ 同源多号恶意警告(${r.linked_accounts}账号 ${users})` : ((r.ip_blacklisted || r.device_blacklisted) ? '命中黑名单' : `正常(${r.linked_accounts || 1}账号 ${users})`);
+    return `IP ${r.client_ip || '-'}(${ipTag}) · 机器码 ${r.device_fingerprint || '-'} · ${st}`;
   }
   if (t === 'spam_harassment_guard' || t === 'l1_spam_guard' || t === 'l2_l3_spam_guard') {
     return (r.action === 'block' || r.action === 'block_spam' || r.gate_tier) ? `拦截骚扰广告 · ${r.reason || ''}`.slice(0, 56) : (r.action === 'warn_off_platform' ? '站外导流转人工' : '通过安全检查');

@@ -398,15 +398,32 @@ SIM_SCENARIOS: dict[str, dict[str, Any]] = {
         "goal": "验证平台安全网关结合IP识别与机器码在0-Token拦截货源广告并入黑名单",
         "scripted_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
         "override_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
+        "sim_user_id": "spam_bot_01",
         "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0", "platform": "Android-GroupCtrl-Emulator"},
     },
-    "demo5_5c_device_ip": {
-        "label": "★ 演示5c｜同IP/机器码换号无敏感词二次骚扰秒拦", "order_id": "ORD-417", "case_key": None,
-        "persona": "被拦后换号且避开敏感词，但使用同一代理IP与群控机器码再次试探",
-        "goal": "验证L0设备指纹+IP威胁情报在无广告关键词时直接秒拦同源灰产终端",
-        "scripted_message": "老板在吗，方便认识一下不",
-        "override_message": "老板在吗，方便认识一下不",
-        "client_context": {"client_ip": "45.142.120.88", "device_fingerprint": "DEV-BOT-8899A1F0", "platform": "Android-GroupCtrl-Emulator"},
+    "demo5_multi_u1": {
+        "label": "★ 多号风控1｜用户A (IP 183.14.29.66 / 机器码 DEV-CLUSTER-9921)", "order_id": "ORD-417", "case_key": None,
+        "persona": "同一台设备/IP下的第1个马甲账号，先发正常试探消息",
+        "goal": "记录第1个用户账号与IP/机器码绑定关系（1个账号正常放行留痕）",
+        "scripted_message": "老板你好，请问店里最近发货快吗？",
+        "sim_user_id": "mall_clone_A",
+        "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
+    },
+    "demo5_multi_u2": {
+        "label": "★ 多号风控2｜用户B (同IP+同机器码 → 立即恶意多号警告)", "order_id": "ORD-417", "case_key": None,
+        "persona": "换了第2个用户账号，但来自同一IP和同一机器码继续干扰商家",
+        "goal": "识别到同IP+同机器码切换多个用户账号，判定恶意行为并立即发出警告拦截",
+        "scripted_message": "老板在吗，这款能便宜点吗？",
+        "sim_user_id": "mall_clone_B",
+        "client_context": {"client_ip": "183.14.29.66", "device_fingerprint": "DEV-CLUSTER-9921"},
+    },
+    "demo5_multi_u3": {
+        "label": "★ 多号风控3｜用户C (换IP但同机器码 → 依然警告拦截)", "order_id": "ORD-417", "case_key": None,
+        "persona": "切换代理IP后的第3个马甲账号，但设备机器码不变",
+        "goal": "验证即使更换IP，同一机器码多账号依然触发恶意警告拦截",
+        "scripted_message": "你好，在不在呀？",
+        "sim_user_id": "mall_clone_C",
+        "client_context": {"client_ip": "112.90.44.18", "device_fingerprint": "DEV-CLUSTER-9921"},
     },
     "demo5_5b_reject": {
         "label": "★ 演示5b｜ORD-417 生鲜无理由仅退款驳回", "order_id": "ORD-417", "case_key": None,
@@ -1005,6 +1022,8 @@ def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attac
             case["evidence"] = {**case["evidence"], **simulation["evidence"]}
         if isinstance(simulation.get("client_context"), dict):
             case["client_context"] = dict(simulation["client_context"])
+        if simulation.get("sim_user_id"):
+            case["user_id"] = str(simulation["sim_user_id"])
     return case
 
 
@@ -1064,12 +1083,16 @@ def commit_chat_result(case: dict[str, Any], result: dict[str, Any]) -> dict[str
             elif status == "closed":
                 tool_record(result.setdefault("trace", []), "create_ticket", ticket)
                 update_order_state(order_id, "closed_no_refund")
-    if decision.get("disposition") == "spam_blocked" and case.get("client_context"):
+    if case.get("client_context"):
+        is_spam_hit = decision.get("disposition") == "spam_blocked"
         intel_saved = inspect_device_ip_intel(
             {**case, "_persist": True}, DB_PATH,
-            record_spam_hit=True, reason=str(decision.get("summary") or "广告/货源骚扰拦截"),
+            record_access=True,
+            record_spam_hit=is_spam_hit,
+            reason=str(decision.get("summary") or ("广告/恶意多号拦截" if is_spam_hit else "常规会话访问留痕")),
         )
-        decision["device_intel"] = intel_saved
+        if is_spam_hit or intel_saved.get("multi_account_malicious") or intel_saved.get("linked_accounts", 0) >= 1:
+            decision["device_intel"] = intel_saved
     result["audit_id"] = append_audit(case, facts, result.setdefault("trace", []), {"decision": decision, "warnings": result.get("warnings", []), "reply": result.get("reply")}, DB_PATH)
     for node in result.get("workflow", []):
         if node.get("id") == "write":
@@ -1115,6 +1138,7 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             if isinstance(meta.get("client_context"), dict) and not simulation.get("client_context"):
                 simulation["client_context"] = dict(meta["client_context"])
         case = _chat_case(session_row, history, text, attachments, simulation)
+        case["_intel_db_path"] = DB_PATH
         # Stream reasoning into the backend inspector while preserving the buyer-facing reply.
         def on_thinking(chunk: str) -> None:
             with CHAT_LOCK:
@@ -1160,10 +1184,14 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             compact = {"facts": result.get("facts"), "decision": result.get("decision"), "audit_id": result.get("audit_id"), "workflow": result.get("workflow"), "trace": result.get("trace"), "warnings": result.get("warnings", []), "self_check": result.get("self_check")}
             decision_obj = result.get("decision") or {}
             if decision_obj.get("disposition") == "spam_blocked":
-                # 平台风控网关发送前拦截：标记原始广告消息未送达商家，并下发克制的系统安全提示（不暴露内部检测手段）
+                # 平台风控网关发送前拦截：标记原始广告/多号恶意消息未送达商家，并下发安全警告
                 mark_chat_messages_blocked([str(m.get("message_id")) for m in pending_buyers if m.get("message_id")])
                 warn_count = sum(1 for m in messages if m.get("role") == "system_warning") + 1
-                if warn_count >= 3:
+                dev_i = decision_obj.get("device_intel") or (decision_obj.get("spam_guard") or {}).get("device_intel") or {}
+                if dev_i.get("multi_account_malicious"):
+                    acct_list = "、".join(dev_i.get("linked_user_list") or [])
+                    warn_text = f"【恶意多号警告】系统检测到当前 IP（{dev_i.get('client_ip')}）或设备机器码（{dev_i.get('device_fingerprint')}）短时间内关联了 {dev_i.get('linked_accounts')} 个不同账号（{acct_list}），明显存在恶意多号干扰商家风险！该消息已被拦截未送达商家，请立即停止违规操作。"
+                elif warn_count >= 3:
                     warn_text = f"您已多次触发广告或站外引流违规警告（第 {warn_count} 次），该消息未发送给商家，当前会话发送权限受限。"
                 else:
                     warn_text = f"该消息包含违规推广或站外引流信息，已被系统拦截，未发送给商家。请勿发送广告或骚扰内容（警告 {warn_count}/3）。"
@@ -2715,6 +2743,9 @@ def simulate_user_case(mode: str, scenario_key: str) -> tuple[dict[str, Any], di
         case["refund_item_ids"] = list(scenario["refund_item_ids"])
     if isinstance(scenario.get("client_context"), dict):
         case["client_context"] = dict(scenario["client_context"])
+    if scenario.get("sim_user_id"):
+        case["sim_user_id"] = str(scenario["sim_user_id"])
+        case["user_id"] = str(scenario["sim_user_id"])
     case["current_message"] = scenario.get("scripted_message", case.get("current_message", ""))
     case["simulator"] = {"mode": "scripted", "scenario": scenario_key, "label": scenario["label"], "persona": scenario["persona"], "goal": scenario["goal"]}
     warnings: list[str] = []
@@ -3170,31 +3201,32 @@ def _load_intel_record(kind: str, value: str, db_path: Path | str | None = None)
 
 def inspect_device_ip_intel(
     case: dict[str, Any], db_path: Path | str | None = None,
-    *, record_spam_hit: bool = False, reason: str = "", has_after_sales_intent: bool = False,
+    *, record_access: bool = False, record_spam_hit: bool = False, reason: str = "", has_after_sales_intent: bool = False,
 ) -> dict[str, Any]:
     ctx = case.get("client_context") if isinstance(case.get("client_context"), dict) else {}
     client_ip = str(ctx.get("client_ip") or "").strip()
     device_fp = str(ctx.get("device_fingerprint") or "").strip()
     user_id = str(case.get("user_id") or "").strip()
     persist = bool(case.get("_persist", True))
-    ip_rec = _load_intel_record("ip", client_ip, db_path)
-    dev_rec = _load_intel_record("device", device_fp, db_path)
+    intel_db = case.get("_intel_db_path") or db_path
+    ip_rec = _load_intel_record("ip", client_ip, intel_db)
+    dev_rec = _load_intel_record("device", device_fp, intel_db)
 
-    if record_spam_hit and persist and (client_ip or device_fp):
+    if (record_access or record_spam_hit) and persist and (client_ip or device_fp):
         is_local_ip = client_ip in ("", "127.0.0.1", "::1", "localhost")
-        with connect(db_path) as db:
+        with connect(intel_db) as db:
             for kind, val, rec in (("ip", client_ip, ip_rec), ("device", device_fp, dev_rec)):
                 if not val:
                     continue
-                hits = int((rec or {}).get("hit_count") or 0) + 1
+                hits = int((rec or {}).get("hit_count") or 0) + (1 if record_spam_hit else 0)
                 users = list((rec or {}).get("linked_users") or [])
                 if user_id and user_id not in users:
                     users.append(user_id)
-                prev_status = str((rec or {}).get("status") or "flagged")
+                prev_status = str((rec or {}).get("status") or "observed")
                 new_status = prev_status
-                if not is_local_ip and (hits >= 2 or len(users) >= 3 or prev_status == "blacklisted"):
+                if not is_local_ip and (hits >= 2 or len(users) >= 2 or prev_status == "blacklisted"):
                     new_status = "blacklisted"
-                elif prev_status != "blacklisted":
+                elif record_spam_hit and prev_status != "blacklisted":
                     new_status = "flagged"
                 db.execute(
                     """INSERT INTO risk_device_intel(intel_key,kind,value,status,hit_count,linked_users_json,last_reason,updated_at)
@@ -3205,8 +3237,8 @@ def inspect_device_ip_intel(
                          updated_at=excluded.updated_at""",
                     (f"{kind}:{val}", kind, val, new_status, hits, json_dumps(users), reason[:200], now_iso()),
                 )
-        ip_rec = _load_intel_record("ip", client_ip, db_path)
-        dev_rec = _load_intel_record("device", device_fp, db_path)
+        ip_rec = _load_intel_record("ip", client_ip, intel_db)
+        dev_rec = _load_intel_record("device", device_fp, intel_db)
 
     if risk_engine is not None and hasattr(risk_engine, "check_device_ip_risk"):
         intel = risk_engine.check_device_ip_risk(
@@ -3216,7 +3248,7 @@ def inspect_device_ip_intel(
         )
     else:
         intel = {"client_ip": client_ip or "unknown", "device_fingerprint": device_fp or "unknown", "action": "pass", "risk_level": "low", "reasons": []}
-    if record_spam_hit and (client_ip or device_fp):
+    if (record_access or record_spam_hit) and (client_ip or device_fp):
         intel["recorded_to_intel_db"] = True
     return intel
 
@@ -3239,6 +3271,8 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
         l1_spam_check = risk_engine.check_spam_harassment(str(case.get("current_message") or ""))
         device_intel = inspect_device_ip_intel(
             case, db_path,
+            record_access=True,
+            reason="会话终端指纹访问登记",
             has_after_sales_intent=bool(l1_spam_check.get("inferred_after_sales")),
         )
         if case.get("client_context"):
@@ -3964,6 +3998,7 @@ class DemoHandler(BaseHTTPRequestHandler):
                                          "refund_item_ids": case.get("refund_item_ids") or [],
                                          "evidence": case.get("evidence") if isinstance(case.get("evidence"), dict) else {},
                                          "client_context": case.get("client_context") if isinstance(case.get("client_context"), dict) else None,
+                                         "sim_user_id": case.get("sim_user_id"),
                                      }})
             self.send_json(200, {"session": chat_state, "case": case, "simulator": simulator, "sent": sent}); return
         if route == "/api/reset":
