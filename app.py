@@ -1079,8 +1079,15 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
                 runtime["thinking_text"] = (str(runtime.get("thinking_text") or "") + str(chunk))[-6000:]
         # Preview against an isolated database; only commit if this turn is still current.
         with tempfile.TemporaryDirectory() as tmp:
+            use_llm_extract = os.environ.get("USE_LLM_EXTRACT", "1").strip().lower() not in ("0", "false", "no", "off")
             use_llm_judge = os.environ.get("USE_LLM_JUDGE", "auto").strip().lower() not in ("0", "false", "no", "off")
-            result = decide_after_sales(case, Path(tmp) / "preview.sqlite3", persist=False, fast=True, use_model=use_llm_judge, on_thinking=on_thinking)
+            result = decide_after_sales(
+                case, Path(tmp) / "preview.sqlite3",
+                persist=False,
+                fast=not use_llm_extract,
+                use_model=use_llm_extract or use_llm_judge,
+                on_thinking=on_thinking,
+            )
         with CHAT_LOCK:
             runtime = CHAT_RUNTIME.setdefault(session_id, {})
             runtime["worker_running"] = False
@@ -1585,7 +1592,7 @@ def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
         {"role": "system", "content": get_effective_prompt("extraction_system", str(case.get("conversation_id") or case.get("user_id") or ""), EXTRACTION_SYSTEM_PROMPT)},
         {"role": "user", "content": json_dumps({"known_order_id": case.get("order_id"), "current_message": case.get("current_message", ""), "conversation_history": case.get("conversation_history", []), "provided_evidence": case.get("evidence", {})})},
     ]
-    response = api_request(messages, tools=TOOL_SCHEMA)
+    response = api_request(messages, tools=TOOL_SCHEMA, timeout=15)
     choices = response.get("choices") or []
     if not choices:
         raise RuntimeError("模型接口响应缺少 choices")
@@ -1631,6 +1638,9 @@ def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
     if re.fullmatch(r"[\s，。！？~～!?.]*(你好|您好|在吗|在么|hello|hi)[\s，。！？~～!?.]*", current_text, flags=re.I) and not evidence.get("provided"):
         normalized["intent"] = "other"
         normalized["item_condition"] = "unknown"
+    # 根据 LLM 纠正后的最新 intent 重新确定 request_type，避免沿用上一轮的旧诉求类型。
+    req_source = current_text if (normalized.get("intent") not in ("other", "refund") or re.search(r"仅退款|退货退款|换新|换货|补发|价保", current_text)) else buyer_text(case)
+    normalized["request_type"] = detect_request_type(req_source, str(normalized.get("intent") or "other"))
     normalized["extractor"] = "openai_compatible_tool_call"
     return normalized
 
