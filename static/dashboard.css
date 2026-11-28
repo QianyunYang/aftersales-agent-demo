@@ -252,3 +252,27 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .state-change { margin-top: 6px; color: var(--muted); font-family: var(--mono); font-size: 9.8px; }
 
 .retention { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fff8ee; border: 1px solid #f0d9b4; color: #8a6b38; font-size: 10.5px; line-height: 1.5; }
+
+/* v4.0 acceptance dataset */
+.order-filters { display: flex; gap: 5px; padding: 9px 12px 2px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.chip { background: #fff; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 3px 9px; font-size: 10px; }
+.chip:hover { border-color: #e3b19d; color: var(--accent); }
+.chip.active { background: var(--accent-soft); border-color: #efd1c3; color: var(--accent); }
+.ds-badge { margin-left: auto; border-radius: 4px; padding: 1px 5px; background: #f1f4f7; color: #7a8794; font-size: 9px; }
+.ds-badge.mock { background: #eef6f1; color: var(--green); }
+
+.calc-trace { margin-top: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fbfaf7; padding: 7px 9px; }
+.calc-trace summary { cursor: pointer; color: var(--muted); font-size: 10.5px; }
+.calc-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-top: 7px; font-size: 10px; color: var(--muted); }
+.calc-grid b { color: var(--text); font-family: var(--mono); font-weight: 550; text-align: right; }
+
+.policy-layers { display: grid; gap: 7px; margin-bottom: 14px; }
+.policy-layer { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 8px 10px; }
+.policy-layer-head { display: flex; gap: 8px; align-items: center; font-size: 11px; }
+.policy-layer-head .type { font-family: var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; font-size: 9px; }
+.policy-layer-body { display: grid; gap: 3px; margin-top: 5px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.review-subtitle { margin: 14px 0 7px; font-size: 11px; color: var(--text); }
+.policy-table td { font-size: 10px; }
+.acceptance-list { display: grid; gap: 6px; }
+.acceptance-row { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font-size: 10px; line-height: 1.55; }
+.acceptance-row div:first-child { display: flex; gap: 8px; align-items: baseline; margin-bottom: 3px; }

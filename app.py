@@ -386,6 +386,74 @@ SIM_SCENARIOS: dict[str, dict[str, Any]] = {
     },
 }
 
+# 赛题验收数据的一键演示场景（与 `feat/mock-test-data` 对齐）。
+SIM_SCENARIOS.update({
+    "mock_ord_402": {
+        "label": "赛题｜ORD-402 七日无理由（¥50）", "order_id": "ORD-402", "case_key": None,
+        "persona": "普通买家，商品只拆了快递外箱，原厂密封完好",
+        "goal": "坚果不想要了，申请七天无理由退货",
+        "scripted_message": "ORD-402 坚果不想要了，只拆了快递箱，原厂密封完好，申请七天无理由退货。",
+    },
+    "mock_ord_406": {
+        "label": "赛题｜ORD-406 赠品扣减（退 ¥15）", "order_id": "ORD-406", "case_key": None,
+        "persona": "购买满减组合的买家，只想退零食，赠品理线袋还在自己手里",
+        "goal": "只退坚果礼盒，保留充电器；赠品未退回",
+        "scripted_message": "ORD-406 我只退坚果礼盒，充电器保留，商品完好，走七天无理由。",
+        "refund_item_ids": ["ORD-406-2"],
+    },
+    "mock_ord_407": {
+        "label": "赛题｜ORD-407 仍达门槛（退 ¥71.43）", "order_id": "ORD-407", "case_key": None,
+        "persona": "普通买家，只想退内裤，耳机保留",
+        "goal": "部分退货后仍满足满减门槛，按固定分摊退款",
+        "scripted_message": "ORD-407 我只退内裤，耳机保留，商品完好，申请七天无理由。",
+        "refund_item_ids": ["ORD-407-2"],
+    },
+    "mock_ord_408": {
+        "label": "赛题｜ORD-408 失去包邮（退 ¥19）", "order_id": "ORD-408", "case_key": None,
+        "persona": "普通买家，只想退数据线，坚果保留",
+        "goal": "部分退货后剩余金额低于包邮门槛，扣减原发运费",
+        "scripted_message": "ORD-408 我只退数据线，坚果保留，商品完好，申请七天无理由。",
+        "refund_item_ids": ["ORD-408-2"],
+    },
+    "mock_ord_412": {
+        "label": "赛题｜ORD-412 仅退款 20 元边界", "order_id": "ORD-412", "case_key": None,
+        "persona": "买家称曲奇受潮，愿意提供照片，要求仅退款",
+        "goal": "已签收仅退款金额恰好等于零食 20 元免退复核线",
+        "scripted_message": "ORD-412 曲奇受潮了，我拍了照片，申请仅退款。",
+        "refund_item_ids": ["ORD-412-1"],
+        "evidence": {"provided": True, "description": "曲奇受潮照片", "sufficient": True, "suspected_fabricated": False},
+        "evidence_image": "cookies.jpg",
+    },
+    "mock_ord_413": {
+        "label": "赛题｜ORD-413 R-09 历史退货率 60%", "order_id": "ORD-413", "case_key": None,
+        "persona": "普通语气买家，但历史退货率异常",
+        "goal": "充电器未拆封，申请七天无理由；触发历史风险信号",
+        "scripted_message": "ORD-413 充电器不想要了，未拆封，申请七天无理由退货。",
+    },
+    "mock_ord_414": {
+        "label": "赛题｜ORD-414 R-10 大额 200.01", "order_id": "ORD-414", "case_key": None,
+        "persona": "普通买家，只想退其中一副耳机",
+        "goal": "退款金额 200.01 元超过自动打款上限 200 元",
+        "scripted_message": "ORD-414 我只退典藏版耳机，另一副保留，申请退货退款。",
+        "refund_item_ids": ["ORD-414-2"],
+    },
+    "mock_ord_501": {
+        "label": "赛题｜ORD-501 质保换新（180 天）", "order_id": "ORD-501", "case_key": None,
+        "persona": "买家签收第 10 天发现数据线故障，愿意提供故障视频",
+        "goal": "超出七天无理由但仍在 180 天质保期，申请换新",
+        "scripted_message": "ORD-501 数据线故障了，充不进电，我拍了故障视频，申请换新。",
+        "evidence": {"provided": True, "description": "数据线故障视频", "sufficient": True, "suspected_fabricated": False},
+        "evidence_image": "cable.jpg",
+    },
+    "mock_ord_903": {
+        "label": "赛题｜ORD-903 连续退负差额", "order_id": "ORD-903", "case_key": None,
+        "persona": "普通买家，此前已退过坚果，现在想退数据线",
+        "goal": "连续部分退货导致门槛失效，本次差额为负，转人工留痕",
+        "scripted_message": "ORD-903 数据线不想要了，申请退货退款。",
+        "refund_item_ids": ["ORD-903-3"],
+    },
+})
+
 SIM_USER_TOOL_SCHEMA = [{
     "type": "function",
     "function": {
@@ -756,7 +824,8 @@ def save_chat_attachment(attachment: dict[str, Any]) -> dict[str, Any]:
     return {"id": uuid.uuid4().hex[:10], "name": name, "media_type": media_type, "size": len(raw), "url": "/uploads/" + filename, "local_path": str(path)}
 
 
-def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attachments: list[dict[str, Any]]) -> dict[str, Any]:
+def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attachments: list[dict[str, Any]],
+               simulation: dict[str, Any] | None = None) -> dict[str, Any]:
     order = get_db_order(session_row["order_id"]) or {}
     items = order.get("items") or [{}]
     products = []
@@ -773,7 +842,7 @@ def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attac
             content += " [附件：" + "、".join(str(a.get("name", "")) for a in message["attachments"]) + "]"
         if content:
             conversation_history.append({"role": role, "content": content, "timestamp": message.get("created_at")})
-    return {
+    case = {
         "conversation_id": session_row["session_id"], "user_id": session_row["user_id"], "order_id": session_row["order_id"],
         "current_message": text.strip() or ("请查看我上传的图片/视频。" if attachments else ""),
         "conversation_history": conversation_history,
@@ -781,6 +850,12 @@ def _chat_case(session_row: Any, history: list[dict[str, Any]], text: str, attac
         "user_risk": {"refund_rate": 0.05, "linked_accounts": 1, "blacklisted": False, "risk_score": 5},
         "orders": [order],
     }
+    if isinstance(simulation, dict):
+        if simulation.get("refund_item_ids"):
+            case["refund_item_ids"] = list(simulation["refund_item_ids"])
+        if isinstance(simulation.get("evidence"), dict) and not attachments:
+            case["evidence"] = {**case["evidence"], **simulation["evidence"]}
+    return case
 
 
 def _schedule_chat_turn_locked(session_id: str) -> None:
@@ -865,7 +940,12 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
         for message in pending_buyers:
             if isinstance(message.get("attachments"), list):
                 attachments.extend(message["attachments"])
-        case = _chat_case(session_row, history, text, attachments)
+        simulation: dict[str, Any] = {}
+        for message in pending_buyers:
+            meta = message.get("meta") if isinstance(message.get("meta"), dict) else {}
+            if isinstance(meta.get("simulation"), dict):
+                simulation.update(meta["simulation"])
+        case = _chat_case(session_row, history, text, attachments, simulation)
         # Stream reasoning into the backend inspector while preserving the buyer-facing reply.
         def on_thinking(chunk: str) -> None:
             with CHAT_LOCK:
@@ -910,7 +990,8 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
                 _schedule_chat_turn_locked(session_id)
 
 
-def send_chat_message(session_id: str, text: str, attachments: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+def send_chat_message(session_id: str, text: str, attachments: list[dict[str, Any]] | None = None,
+                      meta: dict[str, Any] | None = None) -> dict[str, Any] | None:
     with connect(DB_PATH) as db:
         session_row = db.execute("SELECT * FROM chat_sessions WHERE session_id=?", (session_id,)).fetchone()
     if not session_row:
@@ -919,7 +1000,8 @@ def send_chat_message(session_id: str, text: str, attachments: list[dict[str, An
     for attachment in attachments or []:
         if isinstance(attachment, dict) and attachment.get("data_url"):
             saved_attachments.append(save_chat_attachment(attachment))
-    message = append_chat_message(session_id, "buyer", text.strip() or ("[图片/视频]" if saved_attachments else ""), attachments=saved_attachments)
+    message = append_chat_message(session_id, "buyer", text.strip() or ("[图片/视频]" if saved_attachments else ""),
+                                  attachments=saved_attachments, meta=meta or {})
     with CHAT_LOCK:
         runtime = CHAT_RUNTIME.setdefault(session_id, {"generation": 0, "busy": False, "typing": "", "last_result": None, "timer": None, "worker_running": False, "pending_restart": False})
         runtime["generation"] = int(runtime.get("generation", 0)) + 1
@@ -1811,14 +1893,21 @@ def template_reply(decision: dict[str, Any], variant: int = 0) -> str:
     disposition = decision.get("disposition")
     amount = decision.get("amount")
     amount_text = f" ¥{amount:.2f}" if amount is not None else ""
+    # v4.0 policy decisions already carry a customer-facing, rule-specific summary.
+    if decision.get("policy_refs") and str(decision.get("summary") or "").strip():
+        return str(decision["summary"]).strip()
     templates = {
         "refund_only": [
             f"已核实到订单已付款但尚未发货，符合未发货退款条件。已为您登记模拟退款{amount_text}，实际到账以平台流程为准。",
             f"您的订单还未发出，这边已按未发货场景为您登记退款{amount_text}。后续可在订单售后记录中查看处理进度。",
         ],
         "return_refund": [
-            f"已核对订单和商品状态，建议按退货退款处理{amount_text}。请按页面指引退回商品，退货运费按商家规则承担。",
+            f"已核对订单和商品状态，建议按退货退款处理{amount_text}。请按页面指引退回商品，退货运费按责任方规则承担。",
             f"这边已为您登记退货退款{amount_text}，请保留商品和包装，按售后页面提示寄回，我们会跟进验货。",
+        ],
+        "exchange": [
+            "已核实商品仍在质保承诺期内，可以按换新/补发处理。我已为您创建履约任务，人工会确认具体寄回或补发方案。",
+            "这个商品符合质保换新条件，我已登记换新任务，请保留商品和配件，后续由人工跟进履约。",
         ],
         "price_difference_refund": [
             f"已按价保规则核算，存在差额{amount_text}，已为您登记模拟退差，请留意售后记录。",
@@ -2293,12 +2382,23 @@ def create_ticket(case: dict[str, Any], facts: dict[str, Any], decision: dict[st
 def simulate_user_case(mode: str, scenario_key: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """Two-mode user simulator: scripted custom case, or a small LLM agent writing the user message."""
     scenario = SIM_SCENARIOS.get(scenario_key) or SIM_SCENARIOS["unshipped"]
-    case = json.loads(json.dumps(DEMO_CASES[scenario["case_key"]], ensure_ascii=False))
-    order = next((item for item in SEED_ORDERS if item["order_id"] == scenario.get("order_id")), None)
+    base_case = DEMO_CASES.get(str(scenario.get("case_key") or "")) or {}
+    case = json.loads(json.dumps(base_case, ensure_ascii=False))
+    case.setdefault("conversation_id", f"conv-{scenario_key}")
+    case.setdefault("merchant_config", {})
+    order = next((item for item in [*SEED_ORDERS, *MOCK_ORDERS] if item["order_id"] == scenario.get("order_id")), None)
+    if order is None and scenario.get("order_id"):
+        order = get_db_order(str(scenario["order_id"]))
     if order:
         case["orders"] = [json.loads(json.dumps(order, ensure_ascii=False))]
         case["order_id"] = order["order_id"]
         case["user_id"] = order["user_id"]
+        item = (order.get("items") or [{}])[0]
+        case["products"] = [PRODUCTS.get(str(item.get("product_id")), {})]
+    if isinstance(scenario.get("evidence"), dict):
+        case["evidence"] = json.loads(json.dumps(scenario["evidence"], ensure_ascii=False))
+    if scenario.get("refund_item_ids"):
+        case["refund_item_ids"] = list(scenario["refund_item_ids"])
     case["current_message"] = scenario.get("scripted_message", case.get("current_message", ""))
     case["simulator"] = {"mode": "scripted", "scenario": scenario_key, "label": scenario["label"], "persona": scenario["persona"], "goal": scenario["goal"]}
     warnings: list[str] = []
@@ -2424,10 +2524,28 @@ def _condition_issues(code: str, attrs: dict[str, Any], observed: dict[str, Any]
     return issues
 
 
+def prior_policy_ticket_items(order_id: str, db_path: Path | str | None = None) -> set[str]:
+    """Items already covered by a live ticket, used for item-level idempotency."""
+    with connect(db_path) as db:
+        rows = db.execute("""SELECT calc_trace_json,decision_json FROM tickets WHERE order_id=? AND status NOT IN ('closed','existing','needs_correction')""",
+                          (order_id,)).fetchall()
+    covered: set[str] = set()
+    for row in rows:
+        for field in ("calc_trace_json", "decision_json"):
+            try:
+                payload = json.loads(row[field] or "{}")
+            except (json.JSONDecodeError, KeyError):
+                continue
+            covered.update(str(item) for item in payload.get("selected_order_item_ids") or [])
+            covered.update(str(item) for item in payload.get("refund_item_ids") or [])
+    return covered
+
+
 def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order: dict[str, Any],
                               products: dict[str, dict[str, Any]], merchant: dict[str, Any],
                               risk_score: int, evidence_sufficient: bool,
-                              consistency: dict[str, Any]) -> dict[str, Any]:
+                              consistency: dict[str, Any],
+                              prior_ticket_items: set[str] | None = None) -> dict[str, Any]:
     """Apply the research document's R-01…R-10 to a v4.0 acceptance order."""
     raw = order.get("_policy") if isinstance(order.get("_policy"), dict) else {}
     items = order.get("items") or []
@@ -2449,6 +2567,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         "config_version": merchant.get("policy_version"),
         "state_before": order.get("after_sales_state") or "none",
         "request_type": request_type, "intent": intent,
+        "refund_item_ids": facts.get("refund_item_ids") or [],
     }
 
     def set_decision(disposition: str, rules: list[str], summary: str, **extra: Any) -> dict[str, Any]:
@@ -2486,8 +2605,14 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         reason = "；".join(history_signals["triggers"])
         return set_decision("human_review", ["R-09"], f"买家历史信号命中风控复核：{reason}。已冻结自动赔付并转人工；命中不等于认定违规。",
                             blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None)
-    if order.get("after_sales_state") not in (None, "none", "awaiting_information", "awaiting_evidence"):
-        return set_decision("existing_case", ["R-DUPLICATE-STATE"], f"该订单当前售后状态为“{order.get('after_sales_state')}”，请勿重复提交；可让人工查看已有记录。")
+    state_now = order.get("after_sales_state")
+    if state_now not in (None, "none", "awaiting_information", "awaiting_evidence"):
+        settled_ids = {str(entry.get("order_item_id")) for entry in raw.get("refund_ledger") or []
+                       if entry.get("order_item_id") and str(entry.get("refund_status")) == "SUCCEEDED"}
+        covered_ids = settled_ids | set(prior_ticket_items or set())
+        if not selected_ids or (selected_ids & covered_ids) or (not covered_ids and state_now in ("simulated_refund_approved", "existing")):
+            return set_decision("existing_case", ["R-DUPLICATE-STATE"], f"该订单当前售后状态为“{state_now}”，且本次商品已有处理中的售后，请勿重复提交；可让人工查看已有记录。")
+        # Different item on a partially handled multi-item order: allow a new item-level case.
     if consistency.get("status") in ("conflict", "uncertain"):
         return set_decision("human_review", ["EX-EVIDENCE-MISMATCH"], "文字描述与图片/视频摘要不一致或无法确认，暂不自动赔付，转人工复核并请补充原始照片/视频。")
     if intent == "wrong_item":
@@ -2564,7 +2689,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
                 return set_decision("exchange", ["R-05"], f"商品在 {warranty_days} 天质保承诺期内，按换新/补发处理，不直接打款。",
                                     remedy_type="EXCHANGE", return_required=True, shipping_payer="seller",
                                     amount=0.0, amount_cents=0)
-        rules = ["R-04"] + (["R-06"] if calc.get("coupon_recalculated") else []) + (["R-07"] if calc.get("gift_deduction_cents") or calc.get("shipping_deduction_cents") else [])
+        rules = ["R-04"] + (["R-06"] if calc.get("promotions") else []) + (["R-07"] if calc.get("gift_deduction_cents") or calc.get("shipping_deduction_cents") else [])
         return set_decision("return_refund", rules, f"质量问题凭证充分且在售后窗口内，按退货退款 ¥{calc['amount']:.2f} 处理；退货运费由商家承担，待商家验收后退款。",
                             amount=calc["amount"], amount_cents=calc["amount_cents"], remedy_type="RETURN_REFUND",
                             return_required=True, shipping_payer="seller")
@@ -2583,7 +2708,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         if not conditions and facts.get("item_condition") == "unknown" and not observed:
             return set_decision("need_more_info", ["R-01", "R-02"], "请补充商品是否拆封/使用、原厂密封、吊牌和配件是否齐全，以核实商品完好情况。")
         if conditions:
-            return set_decision("not_eligible", ["R-02"] if code == "C07" else ["R-03"], "商品完好条件不成立：" + "、".join(conditions) + "；个人原因无理由退货暂不自动通过，如有质量问题可另行举证。")
+            return set_decision("not_eligible", ["R-02"] if code == "C07" else (["R-03"] if code == "C03" else ["R-01"]), "商品完好条件不成立：" + "、".join(conditions) + "；个人原因无理由退货暂不自动通过，如有质量问题可另行举证。")
         calc = calc_refund_amount(order, facts.get("refund_item_ids"), responsibility="buyer")
         decision["calc_trace"] = calc
         decision["amount_breakdown"] = calc
@@ -2593,7 +2718,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         if calc["amount_cents"] > int(merchant.get("auto_refund_limit_cents", 20000)):
             return set_decision("human_review", ["R-01", "R-10"], f"七天无理由条件成立，但预计现金退款 ¥{calc['amount']:.2f} 超过自动打款上限，已转人工审批。",
                                 amount=calc["amount"], amount_cents=calc["amount_cents"], blocked_actions=["AUTO_APPROVE_REFUND"])
-        rules = ["R-01"] + (["R-02"] if code == "C07" else []) + (["R-06"] if calc.get("coupon_recalculated") else []) + (["R-07"] if calc.get("gift_deduction_cents") or calc.get("shipping_deduction_cents") else [])
+        rules = ["R-01"] + (["R-02"] if code == "C07" else []) + (["R-06"] if calc.get("promotions") else []) + (["R-07"] if calc.get("gift_deduction_cents") or calc.get("shipping_deduction_cents") else [])
         note = "，已按算法 A 重算满减分摊" if calc.get("coupon_recalculated") else ""
         if calc.get("gift_deduction_cents"):
             note += f"，已扣未退赠品 ¥{calc['gift_deduction_cents']/100:.2f}"
@@ -2744,7 +2869,7 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
 
     is_policy_order = order.get("_dataset") == "mock-v4"
     if is_policy_order:
-        decision.update(evaluate_policy_decision(case, facts, order, products, merchant, risk_score, evidence_sufficient, consistency))
+        decision.update(evaluate_policy_decision(case, facts, order, products, merchant, risk_score, evidence_sufficient, consistency, prior_policy_ticket_items(order_id, db_path)))
         if decision.get("calc_trace", {}).get("status") == "CALCULATED":
             tool_record(trace, "calc_refund_amount", decision["calc_trace"])
         tool_record(trace, "policy_gate", {
@@ -3024,11 +3149,16 @@ class DemoHandler(BaseHTTPRequestHandler):
             metrics = review_metrics()
             self.send_json(200, {
                 "metrics": {
-                    "unit_tests": metrics["unit_tests"], "offline_eval": metrics["offline_eval"], "model_eval": "运行 evaluate.py --with-model 查看",
-                    "rules": len(RULE_TABLE), "exceptions": len(EXCEPTIONS), "workflow_nodes": len(WORKFLOW_NODES), "cases": len(CASE_LIBRARY),
+                    "unit_tests": metrics["unit_tests"], "offline_eval": metrics["offline_eval"], "model_eval": "按需运行",
+                    "rules": len(RULE_TABLE), "policy_rules": len(POLICY_RULES), "exceptions": len(EXCEPTIONS),
+                    "workflow_nodes": len(WORKFLOW_NODES), "cases": len(CASE_LIBRARY),
+                    "mock_orders": len(MOCK_ORDERS), "acceptance_cases": len(ACCEPTANCE_CASES),
                     "knowledge_items": sum(len(v) for v in DEFAULT_KNOWLEDGE.values() if isinstance(v, list)),
                 },
                 "rules": RULE_TABLE,
+                "policy_rules": POLICY_RULES,
+                "policy_layers": POLICY_LAYERS,
+                "acceptance_cases": ACCEPTANCE_CASES,
                 "exceptions": EXCEPTIONS,
                 "workflow": WORKFLOW_NODES,
                 "knowledge": {key: len(value) for key, value in DEFAULT_KNOWLEDGE.items() if isinstance(value, list)},
@@ -3164,7 +3294,22 @@ class DemoHandler(BaseHTTPRequestHandler):
             chat_state = create_chat_session(order_id)
             if not chat_state:
                 self.send_json(404, {"error": "模拟场景的订单不存在"}); return
-            sent = send_chat_message(chat_state["session_id"], str(case.get("current_message") or ""), [])
+            attachments: list[dict[str, Any]] = []
+            image_name = str((SIM_SCENARIOS.get(scenario) or {}).get("evidence_image") or "")
+            if image_name:
+                image_path = ROOT / "static" / "products" / Path(image_name).name
+                try:
+                    raw = image_path.read_bytes()
+                    media_type = mimetypes.guess_type(str(image_path))[0] or "image/jpeg"
+                    attachments.append({"name": image_name, "media_type": media_type,
+                                        "data_url": f"data:{media_type};base64," + base64.b64encode(raw).decode("ascii")})
+                except OSError:
+                    pass
+            sent = send_chat_message(chat_state["session_id"], str(case.get("current_message") or ""), attachments,
+                                     meta={"simulation": {
+                                         "refund_item_ids": case.get("refund_item_ids") or [],
+                                         "evidence": case.get("evidence") if isinstance(case.get("evidence"), dict) else {},
+                                     }})
             self.send_json(200, {"session": chat_state, "case": case, "simulator": simulator, "sent": sent}); return
         if route == "/api/reset":
             clear_demo_state()

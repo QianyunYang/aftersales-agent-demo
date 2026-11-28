@@ -3,6 +3,7 @@ const DISPOSITION = {
   refund_only: ['仅退款（模拟通过）', 'ok'],
   return_refund: ['退货退款（待退回）', 'ok'],
   price_difference_refund: ['价保差额退款（模拟通过）', 'ok'],
+  exchange: ['质保换新/补发', 'ok'],
   human_review: ['转人工复核', 'warn'],
   need_more_info: ['需要补充信息', 'warn'],
   need_evidence: ['需要补充凭证', 'warn'],
@@ -13,6 +14,7 @@ const DISPOSITION = {
 const STATUS_LABEL = {
   not_shipped: '未发货', unshipped: '未发货', shipped: '已发货', delivered: '已签收', returned: '已退回',
   none: '无售后', simulated_refund_approved: '退款已登记', return_refund_pending: '退货待处理',
+  exchange_pending: '换新/补发处理中',
   manual_review: '人工处理中', awaiting_evidence: '待补凭证', awaiting_information: '待补充信息', closed_no_refund: '已关闭',
 };
 let currentSessionId = null;
@@ -20,6 +22,9 @@ let currentOrderId = null;
 let pendingFile = null;
 let pollTimer = null;
 let promptData = null;
+let allOrders = [];
+let orderFilter = 'all';
+const PENDING_STATES = new Set(['manual_review', 'awaiting_evidence', 'awaiting_information', 'return_refund_pending', 'exchange_pending']);
 const CHAT_STORE_PREFIX = 'aftersales-chat:';
 
 function clearStoredSessions() {
@@ -59,12 +64,18 @@ async function loadApiStatus() {
   } catch { $('#apiBadge').className = 'badge gray'; $('#apiBadge').textContent = '状态未知'; }
 }
 
-async function loadOrders() {
-  const data = await api('/api/orders');
-  const orders = data.orders || [];
-  $('#orderCount').textContent = orders.length;
+function visibleOrders() {
+  if (orderFilter === 'mock') return allOrders.filter((order) => order.dataset === 'mock-v4');
+  if (orderFilter === 'demo') return allOrders.filter((order) => order.dataset !== 'mock-v4');
+  if (orderFilter === 'pending') return allOrders.filter((order) => PENDING_STATES.has(order.after_sales_state));
+  return allOrders;
+}
+
+function renderOrderList() {
+  const orders = visibleOrders();
+  $('#orderCount').textContent = `${orders.length}/${allOrders.length}`;
   const list = $('#orderList');
-  if (!orders.length) { list.innerHTML = '<p class="empty">暂无订单</p>'; return orders; }
+  if (!orders.length) { list.innerHTML = '<p class="empty">该筛选下暂无订单</p>'; return; }
   list.innerHTML = orders.map((order) => `
     <div class="order-card ${order.order_id === currentOrderId ? 'active' : ''}" data-order-id="${esc(order.order_id)}">
       <div class="order-thumb">${order.product_image ? `<img src="${esc(order.product_image)}" alt="${esc(order.product_name)}">` : '<span>商品</span>'}</div>
@@ -78,6 +89,7 @@ async function loadOrders() {
         <div class="meta">
           <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
           <span>${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span>
+          <span class="ds-badge ${order.dataset === 'mock-v4' ? 'mock' : ''}">${order.dataset === 'mock-v4' ? '赛题' : '演示'}</span>
         </div>
       </div>
     </div>
@@ -85,7 +97,13 @@ async function loadOrders() {
   list.querySelectorAll('.order-card').forEach((card) => {
     card.addEventListener('click', () => openOrderDetail(card.dataset.orderId));
   });
-  return orders;
+}
+
+async function loadOrders() {
+  const data = await api('/api/orders');
+  allOrders = data.orders || [];
+  renderOrderList();
+  return allOrders;
 }
 
 async function loadSimulatorScenarios() {
@@ -294,6 +312,14 @@ function renderChat(state) {
   if (state.last_result) renderInspector(state.last_result);
   else if (lastAgentWithMeta) renderInspector(lastAgentWithMeta.meta);
   else { $('#inspectorEmpty').classList.remove('hidden'); $('#inspectorContent').classList.add('hidden'); }
+  if (state.order) {
+    const row = allOrders.find((item) => item.order_id === state.order.order_id);
+    if (row) {
+      row.after_sales_state = state.order.after_sales_state;
+      row.shipment_status = state.order.shipment_status;
+    }
+    renderOrderList();
+  }
 }
 
 function renderInspector(result) {
@@ -302,7 +328,6 @@ function renderInspector(result) {
   $('#inspectorEmpty').classList.add('hidden');
   $('#inspectorContent').classList.remove('hidden');
   const amount = decision.amount != null ? `¥${Number(decision.amount).toFixed(2)}` : '';
-  const rules = (decision.rules || []).map((r) => `<span class="pill">${esc(r)}</span>`).join('');
   const selfCheck = result.self_check || decision.self_check || { ok: true, issues: [] };
   const judgeMode = decision.judge_mode || 'rule_only';
   const facts = result.facts || {};
@@ -317,6 +342,31 @@ function renderInspector(result) {
   const amountPill = amountCheck.ok === false ? '<span class="pill bad">金额双算已修正</span>' : (amountCheck.expected != null ? '<span class="pill ok">金额双算一致</span>' : '');
   const externalRisk = decision.risk_engine || {};
   const riskPill = externalRisk.available ? `<span class="pill ${externalRisk.risk_level === 'high' ? 'bad' : externalRisk.risk_level === 'mid' ? 'warn' : 'ok'}">独立风控 ${esc(externalRisk.risk_level || 'low')}</span>` : '';
+  const actionLabels = {
+    AUTO_APPROVE_REFUND: '自动通过退款', AUTO_APPROVE_EXCHANGE: '自动通过换新/补发',
+    REQUEST_EVIDENCE: '请求补证', ESCALATE_TO_HUMAN: '转人工', REJECT: '驳回', NO_ACTION: '不重复处理',
+  };
+  const actionPill = decision.action ? `<span class="pill ${decision.action === 'ESCALATE_TO_HUMAN' || decision.action === 'REJECT' ? 'bad' : decision.action === 'REQUEST_EVIDENCE' ? 'warn' : 'ok'}">${esc(actionLabels[decision.action] || decision.action)}</span>` : '';
+  const policyRefs = (decision.policy_refs && decision.policy_refs.length ? decision.policy_refs : (decision.rules || []));
+  const rulePills = policyRefs.map((r) => `<span class="pill">${esc(r)}</span>`).join('');
+  const calc = decision.calc_trace || {};
+  const calcPill = calc.status === 'CALCULATED' ? `<span class="pill ${calc.negative_difference ? 'bad' : 'ok'}">算法A ${calc.negative_difference ? '负差额' : '¥' + Number(calc.amount || 0).toFixed(2)}</span>` : '';
+  const calcPanel = calc.status === 'CALCULATED' ? `
+    <details class="calc-trace">
+      <summary>金额计算轨迹 · ${esc(calc.policy_branch || '')}</summary>
+      <div class="calc-grid">
+        <span>商品原价 P_total</span><b>¥${Number((calc.P_total_cents || 0) / 100).toFixed(2)}</b>
+        <span>商品实付 S_total</span><b>¥${Number((calc.S_total_cents || 0) / 100).toFixed(2)}</b>
+        <span>本次退回 P_ret</span><b>¥${Number((calc.P_ret_cents || 0) / 100).toFixed(2)}</b>
+        <span>保留商品 P_keep</span><b>¥${Number((calc.P_keep_cents || 0) / 100).toFixed(2)}</b>
+        <span>原优惠 D</span><b>¥${Number((calc.D_cents || 0) / 100).toFixed(2)}</b>
+        <span>剩余可用优惠</span><b>¥${Number((calc.applicable_discount_cents || 0) / 100).toFixed(2)}</b>
+        <span>已结算基数</span><b>¥${Number((calc.prior_settled_basis_cents || 0) / 100).toFixed(2)}</b>
+        <span>赠品扣减</span><b>¥${Number((calc.gift_deduction_cents || 0) / 100).toFixed(2)}</b>
+        <span>运费扣减</span><b>¥${Number((calc.shipping_deduction_cents || 0) / 100).toFixed(2)}</b>
+        <span>本次净退款</span><b>¥${Number(calc.amount || 0).toFixed(2)}</b>
+      </div>
+    </details>` : '';
   $('#decisionCard').innerHTML = `
     <div class="top">
       <span class="decision-tag">${esc(judgeMode === 'llm' ? 'LLM 判定' : judgeMode === 'rule_fallback' ? 'LLM 回退' : '规则判定')}</span>
@@ -327,7 +377,8 @@ function renderInspector(result) {
     ${decision.counterfactual ? `<div class="counterfactual">下一步：${esc(decision.counterfactual)}</div>` : ''}
     ${decision.retention ? `<div class="retention">挽单建议：${esc(decision.retention.suggestion)}</div>` : ''}
     ${(decision.state_before || decision.state_after) ? `<div class="state-change">状态变化：${esc(STATUS_LABEL[decision.state_before] || decision.state_before || 'none')} → ${esc(STATUS_LABEL[decision.state_after] || decision.state_after || 'none')}</div>` : ''}
-    <div class="pill-row">${rules}${completeness}${amountPill}${riskPill}${timingPill}${totalPill}${selfCheck.ok ? '<span class="pill ok">自验证通过</span>' : `<span class="pill bad">自验证修正 ${selfCheck.issues.length} 项</span>`}</div>
+    <div class="pill-row">${actionPill}${rulePills}${completeness}${amountPill}${riskPill}${calcPill}${timingPill}${totalPill}${selfCheck.ok ? '<span class="pill ok">自验证通过</span>' : `<span class="pill bad">自验证修正 ${selfCheck.issues.length} 项</span>`}</div>
+    ${calcPanel}
   `;
   const workflow = result.workflow || [];
   $('#workflowList').innerHTML = workflow.length ? workflow.map((node) => `
@@ -401,6 +452,11 @@ function clearPendingFile() {
 
 function bindEvents() {
   $('#sendBtn').addEventListener('click', sendMessage);
+  document.querySelectorAll('[data-order-filter]').forEach((button) => button.addEventListener('click', () => {
+    orderFilter = button.dataset.orderFilter;
+    document.querySelectorAll('[data-order-filter]').forEach((el) => el.classList.toggle('active', el === button));
+    renderOrderList();
+  }));
   $('#closeOrderDetailBtn').addEventListener('click', () => $('#orderDetailModal').classList.add('hidden'));
   $('#detailCloseBtn').addEventListener('click', () => $('#orderDetailModal').classList.add('hidden'));
   $('#detailChatBtn').addEventListener('click', () => { $('#orderDetailModal').classList.add('hidden'); if (currentDetailOrderId) openOrder(currentDetailOrderId); });
@@ -506,7 +562,8 @@ function renderReviewMetrics() {
   const m = reviewData.metrics || {};
   const items = [
     ['单测', m.unit_tests], ['离线评测', m.offline_eval], ['模型评测', m.model_eval],
-    ['规则', m.rules], ['异常分支', m.exceptions], ['案例库', m.cases], ['知识条目', m.knowledge_items],
+    ['基础规则', m.rules], ['赛题规则', m.policy_rules], ['验收订单', m.mock_orders],
+    ['验收样例', m.acceptance_cases], ['异常分支', m.exceptions], ['案例库', m.cases], ['知识条目', m.knowledge_items],
   ];
   $('#reviewMetrics').innerHTML = items.map(([label, value]) => `<div class="metric"><b>${esc(value)}</b><span>${esc(label)}</span></div>`).join('');
 }
@@ -518,6 +575,21 @@ function renderReview(tab) {
   if (tab === 'rules' || tab === 'exceptions') {
     const rows = tab === 'rules' ? reviewData.rules : reviewData.exceptions;
     body.innerHTML = `<table class="review-table"><thead><tr><th>编号</th><th>条件</th><th>结论</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.condition)}</td><td>${esc(r.conclusion)}</td></tr>`).join('')}</tbody></table>`;
+  } else if (tab === 'policy') {
+    const layers = (reviewData.policy_layers || []).map((layer) => `
+      <div class="policy-layer">
+        <div class="policy-layer-head"><span class="type">${esc(layer.id)}</span><b>${esc(layer.name)}</b><span class="subtle">${esc(layer.code)}</span></div>
+        <div class="policy-layer-body"><span>输入：${esc(layer.input)}</span><span>输出：${esc(layer.output)}</span></div>
+      </div>`).join('');
+    const rules = (reviewData.policy_rules || []).map((r) => `
+      <tr><td>${esc(r.id)}<div class="subtle">${esc(r.layer)}</div></td><td><b>${esc(r.name)}</b><div class="subtle">${esc(r.source)}</div></td><td>${esc(r.condition)}</td><td>${esc(r.conclusion)}</td></tr>`).join('');
+    const cases = (reviewData.acceptance_cases || []).map((c) => `
+      <div class="acceptance-row"><div><b>${esc(c.id)} · ${esc(c.name)}</b><span class="subtle">${(c.orders || []).map(esc).join(' / ')}</span></div><div>${esc(c.expect)}</div></div>`).join('');
+    body.innerHTML = `<div class="policy-layers">${layers}</div>
+      <h4 class="review-subtitle">赛题规则 R-01 ～ R-10</h4>
+      <table class="review-table policy-table"><thead><tr><th>编号/层级</th><th>规则</th><th>条件</th><th>结论</th></tr></thead><tbody>${rules}</tbody></table>
+      <h4 class="review-subtitle">验收样例</h4>
+      <div class="acceptance-list">${cases}</div>`;
   } else if (tab === 'workflow') {
     body.innerHTML = `<div class="workflow-graph">${(reviewData.workflow || []).map((n, i) => `<div class="graph-node"><span class="type">${esc(n.type)}</span><span>${esc(n.name)}</span>${i < reviewData.workflow.length - 1 ? '<span class="arrow">↓</span>' : ''}</div>`).join('')}</div>`;
   } else {
@@ -540,6 +612,26 @@ async function openPrompts() {
   clearStoredSessions();
   await loadApiStatus();
   await loadSimulatorScenarios();
+  const params = new URLSearchParams(location.search);
+  const pendingScenario = params.get('scenario');
+  if (pendingScenario) {
+    orderFilter = 'mock';
+    document.querySelectorAll('[data-order-filter]').forEach((el) => el.classList.toggle('active', el.dataset.orderFilter === 'mock'));
+  }
   const orders = await loadOrders();
-  if (orders && orders.length && !currentOrderId) await openOrder(orders[0].order_id);
+  if (orders && orders.length && !currentOrderId) {
+    const requested = params.get('order');
+    await openOrder(requested || orders[0].order_id);
+  }
+  if (pendingScenario) {
+    const select = $('#simScenario');
+    if ([...select.options].some((option) => option.value === pendingScenario)) {
+      select.value = pendingScenario;
+      await runDashboardSimulation();
+    }
+  }
+  if (params.get('review')) {
+    await openReview();
+    renderReview(params.get('review'));
+  }
 })();
