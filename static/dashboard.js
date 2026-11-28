@@ -108,11 +108,10 @@ function renderOrderList() {
       <div class="order-body">
         <div class="order-topline">
           <span class="oid">${esc(order.order_id)}</span>
-          ${hasSub ? `<span class="bundle-badge">📦 含${order.item_count}个子单</span>` : ''}
           <span class="amount">¥${Number(order.paid_amount || 0).toFixed(2)}</span>
         </div>
         <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}</div>
-        ${subPreview ? `<div class="suborder-preview" title="${esc(subPreview)}">子单：${esc(subPreview)}</div>` : ''}
+        ${hasSub ? `<div class="suborder-row"><span class="bundle-badge">📦 含${order.item_count}个子单</span>${subPreview ? `<span class="suborder-preview" title="${esc(subPreview)}">${esc(subPreview)}</span>` : ''}</div>` : ''}
         <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${riskBadgeHtml(order.buyer_risk)}</div>
         <div class="meta">
           <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
