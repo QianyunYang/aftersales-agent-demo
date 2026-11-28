@@ -1,0 +1,1516 @@
+[
+  {
+    "order_id": "ORD-101",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U003",
+    "order_status": "unshipped",
+    "logistics_status": "not_shipped",
+    "shipping_address": {
+      "receiver_name": "周初见",
+      "receiver_phone_masked": "150****3309",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "南山区",
+      "detail_address": "科技园高新南一道创维大厦A座805"
+    },
+    "carrier": "",
+    "tracking_no": "",
+    "logistics_events": [
+      "2026-11-28 08:20 买家已付款，等待仓库拣货出库"
+    ],
+    "created_at": "2026-11-28 08:20:00",
+    "paid_at": "2026-11-28 08:20:35",
+    "shipped_at": null,
+    "delivered_at": null,
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112808200001",
+    "original_total": 129.0,
+    "paid_amount": 129.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-101-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-102",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U001",
+    "order_status": "unshipped",
+    "logistics_status": "not_shipped",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "",
+    "tracking_no": "",
+    "logistics_events": [
+      "2026-11-28 09:05 买家已付款，冷链仓尚未打包发出"
+    ],
+    "created_at": "2026-11-28 09:05:00",
+    "paid_at": "2026-11-28 09:05:35",
+    "shipped_at": null,
+    "delivered_at": null,
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112809050002",
+    "original_total": 168.0,
+    "paid_amount": 168.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "送长辈的，请挑果径均匀的新鲜车厘子",
+    "items": [
+      {
+        "order_item_id": "ORD-102-1",
+        "sku_id": "SKU-FR-001",
+        "spu_id": "SPU-FR-201",
+        "name": "智利进口车厘子 JJ级 2kg 冷链礼盒",
+        "spec": "JJ级 28-30mm / 2kg装",
+        "category": "fresh_food",
+        "unit_price": 168.0,
+        "qty": 1,
+        "subtotal": 168.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-201",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U002",
+    "order_status": "in_transit",
+    "logistics_status": "delivering",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611270201",
+    "logistics_events": [
+      "2026-11-26 20:10 深圳南山仓已揽收",
+      "2026-11-27 18:30 到达广州转运中心",
+      "2026-11-28 07:40 派件员正在派送中"
+    ],
+    "created_at": "2026-11-26 16:00:00",
+    "paid_at": "2026-11-26 16:00:35",
+    "shipped_at": "2026-11-26 20:10:00",
+    "delivered_at": null,
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112616000003",
+    "original_total": 89.0,
+    "paid_amount": 89.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-201-1",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-202",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "in_transit",
+    "logistics_status": "delivering",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "京东冷链",
+    "tracking_no": "JD202611270202",
+    "logistics_events": [
+      "2026-11-27 10:00 冷链仓已发出（全程2-6℃）",
+      "2026-11-28 08:15 快递员派送中，预计今日中午前送达"
+    ],
+    "created_at": "2026-11-27 08:30:00",
+    "paid_at": "2026-11-27 08:30:35",
+    "shipped_at": "2026-11-27 10:00:00",
+    "delivered_at": null,
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112708300004",
+    "original_total": 168.0,
+    "paid_amount": 168.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "放驿站容易坏，请务必电联本人签收",
+    "items": [
+      {
+        "order_item_id": "ORD-202-1",
+        "sku_id": "SKU-FR-001",
+        "spu_id": "SPU-FR-201",
+        "name": "智利进口车厘子 JJ级 2kg 冷链礼盒",
+        "spec": "JJ级 28-30mm / 2kg装",
+        "category": "fresh_food",
+        "unit_price": 168.0,
+        "qty": 1,
+        "subtotal": 168.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-301",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U001",
+    "order_status": "in_transit",
+    "logistics_status": "logistics_exception",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "顺丰冷链",
+    "tracking_no": "SF202611240301",
+    "logistics_events": [
+      "2026-11-24 11:00 丹东冷链仓发出",
+      "2026-11-25 04:20 到达武汉分拨中心",
+      "2026-11-28 09:00 【异常预警】包裹在分拨中心滞留超72小时，冷链温控失效风险高"
+    ],
+    "created_at": "2026-11-24 09:30:00",
+    "paid_at": "2026-11-24 09:30:35",
+    "shipped_at": "2026-11-24 11:00:00",
+    "delivered_at": null,
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112409300005",
+    "original_total": 48.0,
+    "paid_amount": 48.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-301-1",
+        "sku_id": "SKU-FR-002",
+        "spu_id": "SPU-FR-202",
+        "name": "丹东九九红颜草莓 1kg 顺丰空运礼盒",
+        "spec": "大果 25-35g / 1kg装",
+        "category": "fresh_food",
+        "unit_price": 48.0,
+        "qty": 1,
+        "subtotal": 48.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-302",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U002",
+    "order_status": "in_transit",
+    "logistics_status": "logistics_exception",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "浙江省",
+      "city": "杭州市",
+      "district": "西湖区",
+      "detail_address": "文三路477号华星科技大厦702（出差代收）"
+    },
+    "carrier": "中通快递",
+    "tracking_no": "ZT202611220302",
+    "logistics_events": [
+      "2026-11-22 18:00 仓库发出",
+      "2026-11-23 23:10 到达杭州分拨中心",
+      "2026-11-27 16:00 【异常预警】快递公司核实包裹破损疑似遗失"
+    ],
+    "created_at": "2026-11-22 14:00:00",
+    "paid_at": "2026-11-22 14:00:35",
+    "shipped_at": "2026-11-22 18:00:00",
+    "delivered_at": null,
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112214000006",
+    "original_total": 229.0,
+    "paid_amount": 229.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-302-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-401",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "中通快递",
+    "tracking_no": "ZT202611250401",
+    "logistics_events": [
+      "2026-11-24 15:00 已发货",
+      "2026-11-26 11:00 快递柜本人签收"
+    ],
+    "created_at": "2026-11-24 10:00:00",
+    "paid_at": "2026-11-24 10:00:35",
+    "shipped_at": "2026-11-24 15:00:00",
+    "delivered_at": "2026-11-26 11:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112410000007",
+    "original_total": 129.0,
+    "paid_amount": 129.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-401-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": true,
+        "is_tag_removed": true,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-402",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611250402",
+    "logistics_events": [
+      "2026-11-24 12:00 已发货",
+      "2026-11-25 14:00 本人签收"
+    ],
+    "created_at": "2026-11-23 20:00:00",
+    "paid_at": "2026-11-23 20:00:35",
+    "shipped_at": "2026-11-24 12:00:00",
+    "delivered_at": "2026-11-25 14:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112320000008",
+    "original_total": 208.0,
+    "paid_amount": 178.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-402-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-402-2",
+        "sku_id": "SKU-UW-002",
+        "spu_id": "SPU-UW-102",
+        "name": "80支莫代尔男士平角内裤（3条礼盒装）",
+        "spec": "黑灰藏青 / L码",
+        "category": "underwear",
+        "unit_price": 79.0,
+        "qty": 1,
+        "subtotal": 79.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": [
+      {
+        "promo_id": "PROMO-200-30",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满200减30",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          }
+        ],
+        "applied_discount": 30.0
+      }
+    ]
+  },
+  {
+    "order_id": "ORD-403",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U001",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "顺丰冷链",
+    "tracking_no": "SF202611270403",
+    "logistics_events": [
+      "2026-11-26 11:00 冷链仓发出",
+      "2026-11-27 16:00 本人签收"
+    ],
+    "created_at": "2026-11-26 09:00:00",
+    "paid_at": "2026-11-26 09:00:35",
+    "shipped_at": "2026-11-26 11:00:00",
+    "delivered_at": "2026-11-27 16:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112609000009",
+    "original_total": 48.0,
+    "paid_amount": 48.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "麻烦用加厚冰袋冷链发出",
+    "items": [
+      {
+        "order_item_id": "ORD-403-1",
+        "sku_id": "SKU-FR-002",
+        "spu_id": "SPU-FR-202",
+        "name": "丹东九九红颜草莓 1kg 顺丰空运礼盒",
+        "spec": "大果 25-35g / 1kg装",
+        "category": "fresh_food",
+        "unit_price": 48.0,
+        "qty": 1,
+        "subtotal": 48.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-404",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "京东冷链",
+    "tracking_no": "JD202611230404",
+    "logistics_events": [
+      "2026-11-22 10:00 冷链仓发出",
+      "2026-11-23 10:00 本人签收"
+    ],
+    "created_at": "2026-11-21 20:00:00",
+    "paid_at": "2026-11-21 20:00:35",
+    "shipped_at": "2026-11-22 10:00:00",
+    "delivered_at": "2026-11-23 10:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112120000010",
+    "original_total": 168.0,
+    "paid_amount": 168.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-404-1",
+        "sku_id": "SKU-FR-001",
+        "spu_id": "SPU-FR-201",
+        "name": "智利进口车厘子 JJ级 2kg 冷链礼盒",
+        "spec": "JJ级 28-30mm / 2kg装",
+        "category": "fresh_food",
+        "unit_price": 168.0,
+        "qty": 1,
+        "subtotal": 168.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-405",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U001",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611250405",
+    "logistics_events": [
+      "2026-11-24 14:00 仓库发出",
+      "2026-11-25 15:00 本人签收"
+    ],
+    "created_at": "2026-11-23 21:00:00",
+    "paid_at": "2026-11-23 21:00:35",
+    "shipped_at": "2026-11-24 14:00:00",
+    "delivered_at": "2026-11-25 15:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112321000011",
+    "original_total": 318.0,
+    "paid_amount": 268.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-405-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": true
+      },
+      {
+        "order_item_id": "ORD-405-2",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": [
+      {
+        "promo_id": "PROMO-300-50",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满300减50",
+        "tiers": [
+          {
+            "threshold": 300.0,
+            "discount": 50.0
+          }
+        ],
+        "applied_discount": 50.0
+      }
+    ]
+  },
+  {
+    "order_id": "ORD-406",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U004",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "赵明远",
+      "receiver_phone_masked": "186****7740",
+      "province": "浙江省",
+      "city": "杭州市",
+      "district": "余杭区",
+      "detail_address": "文一西路998号海创园6号楼302"
+    },
+    "carrier": "中通快递",
+    "tracking_no": "ZT202611260406",
+    "logistics_events": [
+      "2026-11-25 10:00 仓库发出",
+      "2026-11-26 15:00 本人签收"
+    ],
+    "created_at": "2026-11-24 18:00:00",
+    "paid_at": "2026-11-24 18:00:35",
+    "shipped_at": "2026-11-25 10:00:00",
+    "delivered_at": "2026-11-26 15:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112418000012",
+    "original_total": 89.0,
+    "paid_amount": 89.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-406-1",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-407",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U006",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "李建国",
+      "receiver_phone_masked": "177****6153",
+      "province": "江苏省",
+      "city": "苏州市",
+      "district": "工业园区",
+      "detail_address": "星湖街328号创意产业园9栋204"
+    },
+    "carrier": "顺丰冷链",
+    "tracking_no": "SF202611270407",
+    "logistics_events": [
+      "2026-11-26 14:00 冷链仓发出",
+      "2026-11-27 12:00 本人签收"
+    ],
+    "created_at": "2026-11-26 11:00:00",
+    "paid_at": "2026-11-26 11:00:35",
+    "shipped_at": "2026-11-26 14:00:00",
+    "delivered_at": "2026-11-27 12:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112611000013",
+    "original_total": 48.0,
+    "paid_amount": 48.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-407-1",
+        "sku_id": "SKU-FR-002",
+        "spu_id": "SPU-FR-202",
+        "name": "丹东九九红颜草莓 1kg 顺丰空运礼盒",
+        "spec": "大果 25-35g / 1kg装",
+        "category": "fresh_food",
+        "unit_price": 48.0,
+        "qty": 1,
+        "subtotal": 48.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-408",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611260408",
+    "logistics_events": [
+      "2026-11-25 13:00 深圳南山仓已揽收",
+      "2026-11-26 10:00 本人签收"
+    ],
+    "created_at": "2026-11-24 21:00:00",
+    "paid_at": "2026-11-24 21:00:40",
+    "shipped_at": "2026-11-25 13:00:00",
+    "delivered_at": "2026-11-26 10:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112421000018",
+    "original_total": 447.0,
+    "paid_amount": 417.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-408-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-408-2",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-408-3",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": [
+      {
+        "promo_id": "PROMO-200-30",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满200减30",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          }
+        ],
+        "applied_discount": 30.0
+      }
+    ]
+  },
+  {
+    "order_id": "ORD-409",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U003",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "周初见",
+      "receiver_phone_masked": "150****3309",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "南山区",
+      "detail_address": "科技园高新南一道创维大厦A座805"
+    },
+    "carrier": "顺丰冷链",
+    "tracking_no": "SF202611270409",
+    "logistics_events": [
+      "2026-11-26 16:00 冷链仓已发出",
+      "2026-11-27 18:00 本人签收"
+    ],
+    "created_at": "2026-11-26 12:30:00",
+    "paid_at": "2026-11-26 12:30:25",
+    "shipped_at": "2026-11-26 16:00:00",
+    "delivered_at": "2026-11-27 18:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112612300019",
+    "original_total": 48.0,
+    "paid_amount": 60.0,
+    "shipping_fee": 12.0,
+    "freight_insurance_active": false,
+    "buyer_remark": "偏远冷链加急发顺丰",
+    "items": [
+      {
+        "order_item_id": "ORD-409-1",
+        "sku_id": "SKU-FR-002",
+        "spu_id": "SPU-FR-202",
+        "name": "丹东九九红颜草莓 1kg 顺丰空运礼盒",
+        "spec": "大果 25-35g / 1kg装",
+        "category": "fresh_food",
+        "unit_price": 48.0,
+        "qty": 1,
+        "subtotal": 48.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-410",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611260410",
+    "logistics_events": [
+      "2026-11-25 14:20 深圳南山仓已揽收",
+      "2026-11-26 11:30 本人签收"
+    ],
+    "created_at": "2026-11-24 22:10:00",
+    "paid_at": "2026-11-24 22:10:28",
+    "shipped_at": "2026-11-25 14:20:00",
+    "delivered_at": "2026-11-26 11:30:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112422100022",
+    "promos": [
+      {
+        "promo_id": "PROMO-TIER-200-300",
+        "type": "tiered_full_reduction",
+        "scope": "all",
+        "rule_name": "大促阶梯满减(满200减30/满300减50)",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          },
+          {
+            "threshold": 300.0,
+            "discount": 50.0
+          }
+        ],
+        "applied_discount": 50.0
+      }
+    ],
+    "original_total": 358.0,
+    "paid_amount": 308.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-410-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-410-2",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": []
+  },
+  {
+    "order_id": "ORD-411",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U001",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611260411",
+    "logistics_events": [
+      "2026-11-25 16:00 深圳南山仓已揽收",
+      "2026-11-26 14:00 本人签收"
+    ],
+    "created_at": "2026-11-25 09:15:00",
+    "paid_at": "2026-11-25 09:15:42",
+    "shipped_at": "2026-11-25 16:00:00",
+    "delivered_at": "2026-11-26 14:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112509150023",
+    "promos": [
+      {
+        "promo_id": "PROMO-300-50",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "跨店满300减50",
+        "tiers": [
+          {
+            "threshold": 300.0,
+            "discount": 50.0
+          }
+        ],
+        "applied_discount": 50.0
+      },
+      {
+        "promo_id": "COUPON-EL-200-20",
+        "type": "category_coupon",
+        "scope": "electronics",
+        "rule_name": "数码品类券满200减20",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 20.0
+          }
+        ],
+        "applied_discount": 20.0
+      }
+    ],
+    "original_total": 437.0,
+    "paid_amount": 367.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-411-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-411-2",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-411-3",
+        "sku_id": "SKU-UW-002",
+        "spu_id": "SPU-UW-102",
+        "name": "80支莫代尔男士平角内裤（3条礼盒装）",
+        "spec": "黑灰藏青 / L码",
+        "category": "underwear",
+        "unit_price": 79.0,
+        "qty": 1,
+        "subtotal": 79.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": []
+  },
+  {
+    "order_id": "ORD-412",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "中通快递",
+    "tracking_no": "ZT202611260412",
+    "logistics_events": [
+      "2026-11-25 18:10 深圳南山仓已揽收",
+      "2026-11-26 16:00 快递柜本人签收"
+    ],
+    "created_at": "2026-11-25 11:20:00",
+    "paid_at": "2026-11-25 11:20:19",
+    "shipped_at": "2026-11-25 18:10:00",
+    "delivered_at": "2026-11-26 16:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112511200024",
+    "promos": [
+      {
+        "promo_id": "PROMO-200-30",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满200减30",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          }
+        ],
+        "applied_discount": 30.0
+      }
+    ],
+    "original_total": 287.0,
+    "paid_amount": 257.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-412-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-412-2",
+        "sku_id": "SKU-UW-002",
+        "spu_id": "SPU-UW-102",
+        "name": "80支莫代尔男士平角内裤（3条礼盒装）",
+        "spec": "黑灰藏青 / L码",
+        "category": "underwear",
+        "unit_price": 79.0,
+        "qty": 2,
+        "subtotal": 158.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": []
+  },
+  {
+    "order_id": "ORD-501",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U001",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "林小满",
+      "receiver_phone_masked": "138****4521",
+      "province": "广东省",
+      "city": "深圳市",
+      "district": "福田区",
+      "detail_address": "河套深港科技创新合作区长富金茂大厦B座1208"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611150501",
+    "logistics_events": [
+      "2026-11-13 17:00 仓库发出",
+      "2026-11-15 10:00 本人签收"
+    ],
+    "created_at": "2026-11-13 11:00:00",
+    "paid_at": "2026-11-13 11:00:35",
+    "shipped_at": "2026-11-13 17:00:00",
+    "delivered_at": "2026-11-15 10:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026111311000014",
+    "original_total": 229.0,
+    "paid_amount": 229.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-501-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": true
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-502",
+    "store_id": "STORE-HT-001",
+    "channel": "mini_program",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "中通快递",
+    "tracking_no": "ZT202611160502",
+    "logistics_events": [
+      "2026-11-14 19:00 仓库发出",
+      "2026-11-16 14:00 本人签收"
+    ],
+    "created_at": "2026-11-14 12:00:00",
+    "paid_at": "2026-11-14 12:00:35",
+    "shipped_at": "2026-11-14 19:00:00",
+    "delivered_at": "2026-11-16 14:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026111412000015",
+    "original_total": 79.0,
+    "paid_amount": 79.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-502-1",
+        "sku_id": "SKU-UW-002",
+        "spu_id": "SPU-UW-102",
+        "name": "80支莫代尔男士平角内裤（3条礼盒装）",
+        "spec": "黑灰藏青 / L码",
+        "category": "underwear",
+        "unit_price": 79.0,
+        "qty": 1,
+        "subtotal": 79.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-503",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202604290503",
+    "logistics_events": [
+      "2026-04-29 10:00 仓库发出",
+      "2026-05-02 15:00 本人签收"
+    ],
+    "created_at": "2026-04-28 14:00:00",
+    "paid_at": "2026-04-28 14:00:50",
+    "shipped_at": "2026-04-29 10:00:00",
+    "delivered_at": "2026-05-02 15:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026042814000020",
+    "original_total": 229.0,
+    "paid_amount": 229.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-503-1",
+        "sku_id": "SKU-EL-001",
+        "spu_id": "SPU-EL-301",
+        "name": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+        "spec": "星耀黑 / Type-C 快充版",
+        "category": "electronics",
+        "unit_price": 229.0,
+        "qty": 1,
+        "subtotal": 229.0,
+        "is_opened": true,
+        "is_tag_removed": false,
+        "is_activated": true
+      }
+    ],
+    "existing_refunds": [],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-601",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U005",
+    "order_status": "delivered",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "孙嘉豪",
+      "receiver_phone_masked": "135****9026",
+      "province": "上海市",
+      "city": "上海市",
+      "district": "浦东新区",
+      "detail_address": "张江高科技园区科苑路88号4栋501"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611260601",
+    "logistics_events": [
+      "2026-11-25 11:00 仓库发出",
+      "2026-11-26 16:00 本人签收"
+    ],
+    "created_at": "2026-11-24 22:00:00",
+    "paid_at": "2026-11-24 22:00:35",
+    "shipped_at": "2026-11-25 11:00:00",
+    "delivered_at": "2026-11-26 16:00:00",
+    "payment_method": "alipay",
+    "transaction_no": "ALI2026112422000016",
+    "original_total": 218.0,
+    "paid_amount": 188.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-601-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-601-2",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [],
+    "promos": [
+      {
+        "promo_id": "PROMO-200-30",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满200减30",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          }
+        ],
+        "applied_discount": 30.0
+      }
+    ]
+  },
+  {
+    "order_id": "ORD-901",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "refunded",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611240901",
+    "logistics_events": [
+      "2026-11-23 12:00 仓库发出",
+      "2026-11-24 10:00 本人签收"
+    ],
+    "created_at": "2026-11-22 15:00:00",
+    "paid_at": "2026-11-22 15:00:35",
+    "shipped_at": "2026-11-23 12:00:00",
+    "delivered_at": "2026-11-24 10:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112215000017",
+    "original_total": 79.0,
+    "paid_amount": 79.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-901-1",
+        "sku_id": "SKU-UW-002",
+        "spu_id": "SPU-UW-102",
+        "name": "80支莫代尔男士平角内裤（3条礼盒装）",
+        "spec": "黑灰藏青 / L码",
+        "category": "underwear",
+        "unit_price": 79.0,
+        "qty": 1,
+        "subtotal": 79.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [
+      {
+        "refund_id": "RF-SEED-901",
+        "order_item_id": "ORD-901-1",
+        "sku_id": "SKU-UW-002",
+        "refunded_qty": 1,
+        "amount": 79.0,
+        "status": "completed",
+        "idempotency_key": "refund:ORD-901:ORD-901-1"
+      }
+    ],
+    "promos": []
+  },
+  {
+    "order_id": "ORD-902",
+    "store_id": "STORE-HT-001",
+    "channel": "app",
+    "user_id": "U002",
+    "order_status": "partially_refunded",
+    "logistics_status": "signed",
+    "shipping_address": {
+      "receiver_name": "陈思远",
+      "receiver_phone_masked": "139****8812",
+      "province": "广东省",
+      "city": "广州市",
+      "district": "天河区",
+      "detail_address": "珠江新城华夏路28号盈信大厦1903"
+    },
+    "carrier": "顺丰速运",
+    "tracking_no": "SF202611240902",
+    "logistics_events": [
+      "2026-11-24 09:00 仓库发出",
+      "2026-11-25 11:00 本人签收"
+    ],
+    "created_at": "2026-11-23 18:00:00",
+    "paid_at": "2026-11-23 18:00:22",
+    "shipped_at": "2026-11-24 09:00:00",
+    "delivered_at": "2026-11-25 11:00:00",
+    "payment_method": "wechat_pay",
+    "transaction_no": "WX2026112318000021",
+    "original_total": 218.0,
+    "paid_amount": 188.0,
+    "shipping_fee": 0.0,
+    "freight_insurance_active": true,
+    "buyer_remark": "",
+    "items": [
+      {
+        "order_item_id": "ORD-902-1",
+        "sku_id": "SKU-UW-001",
+        "spu_id": "SPU-UW-101",
+        "name": "云感纯棉无痕内衣套装（女士）",
+        "spec": "奶白色 / M码",
+        "category": "underwear",
+        "unit_price": 129.0,
+        "qty": 1,
+        "subtotal": 129.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      },
+      {
+        "order_item_id": "ORD-902-2",
+        "sku_id": "SKU-EL-002",
+        "spu_id": "SPU-EL-302",
+        "name": "氮化镓 65W 三口快充头（含1.5m 100W线）",
+        "spec": "冰川白 / 2C1A",
+        "category": "electronics",
+        "unit_price": 89.0,
+        "qty": 1,
+        "subtotal": 89.0,
+        "is_opened": false,
+        "is_tag_removed": false,
+        "is_activated": false
+      }
+    ],
+    "existing_refunds": [
+      {
+        "refund_id": "RF-SEED-902",
+        "order_item_id": "ORD-902-2",
+        "sku_id": "SKU-EL-002",
+        "refunded_qty": 1,
+        "amount": 59.0,
+        "status": "completed",
+        "idempotency_key": "refund:ORD-902:ORD-902-2"
+      }
+    ],
+    "promos": [
+      {
+        "promo_id": "PROMO-200-30",
+        "type": "full_reduction",
+        "scope": "all",
+        "rule_name": "满200减30",
+        "tiers": [
+          {
+            "threshold": 200.0,
+            "discount": 30.0
+          }
+        ],
+        "applied_discount": 30.0
+      }
+    ]
+  }
+]
