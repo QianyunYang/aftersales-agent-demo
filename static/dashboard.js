@@ -10,6 +10,7 @@ const DISPOSITION = {
   not_eligible: ['不符合自动退赔', 'bad'],
   not_found: ['订单未核实', 'bad'],
   existing_case: ['已有售后处理中', 'warn'],
+  spam_blocked: ['网关已拦截 · 未送达商家', 'bad'],
 };
 const STATUS_LABEL = {
   not_shipped: '未发货', unshipped: '未发货', shipped: '已发货', delivered: '已签收', returned: '已退回',
@@ -276,17 +277,30 @@ function renderChat(state) {
       </div>
     </div>`;
   const rows = messages.map((message) => {
+    if (message.role === 'system_warning') {
+      return `
+        <div class="gateway-warning-row">
+          <div class="gateway-warning-card">
+            <div class="gateway-warning-title">🛡️ 系统安全提示</div>
+            <div class="gateway-warning-body">${esc(message.text || '').replace(/\n/g, '<br>')}</div>
+            <div class="message-time">${esc((message.created_at || '').replace('T', ' ').slice(0, 19))}</div>
+          </div>
+        </div>`;
+    }
     const isBuyer = message.role === 'buyer';
+    const isBlocked = isBuyer && message.status === 'blocked_by_gateway';
     const attachments = (message.attachments || []).map(attachmentHtml).join('');
     const quote = (!isBuyer && message.reply_to && message.reply_to.content)
       ? `<div class="quote">引用买家：“${esc(message.reply_to.content)}”</div>` : '';
+    const blockedTag = isBlocked ? `<div class="blocked-badge"><span class="blocked-exclaim">!</span> 未送达</div>` : '';
     return `
       <div class="message-row ${isBuyer ? 'buyer-row' : ''}">
         <div class="avatar ${isBuyer ? 'buyer' : 'agent'}">${isBuyer ? '买' : '客'}</div>
-        <div class="bubble ${isBuyer ? 'buyer-bubble' : 'agent-bubble'}">
+        <div class="bubble ${isBuyer ? 'buyer-bubble' : 'agent-bubble'} ${isBlocked ? 'blocked-bubble' : ''}">
           <div class="bubble-label">${isBuyer ? '买家（你）' : '售后客服'}</div>
           ${quote}${esc(message.text || '').replace(/\n/g, '<br>')}
           ${attachments ? `<div class="attachment-grid">${attachments}</div>` : ''}
+          ${blockedTag}
           <div class="message-time">${esc((message.created_at || '').replace('T', ' ').slice(0, 19))}</div>
         </div>
       </div>`;
@@ -308,7 +322,7 @@ function renderChat(state) {
     thinkingPanel.classList.add('hidden');
     $('#thinkingText').textContent = '';
   }
-  const lastAgentWithMeta = [...messages].reverse().find((m) => m.role === 'agent' && m.meta && m.meta.decision);
+  const lastAgentWithMeta = [...messages].reverse().find((m) => (m.role === 'agent' || m.role === 'system_warning') && m.meta && m.meta.decision);
   if (state.last_result) renderInspector(state.last_result);
   else if (lastAgentWithMeta) renderInspector(lastAgentWithMeta.meta);
   else { $('#inspectorEmpty').classList.remove('hidden'); $('#inspectorContent').classList.add('hidden'); }

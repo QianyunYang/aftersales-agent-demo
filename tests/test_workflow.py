@@ -227,6 +227,209 @@ class WorkflowEngineTests(unittest.TestCase):
         node_types = {node["type"] for node in app.WORKFLOW_NODES}
         self.assertTrue({"code", "tool", "ifelse", "loop", "llm"}.issubset(node_types))
 
+    def test_spam_supplier_ad_with_wechat_blocked_without_ticket(self):
+        case = {
+            "user_id": "spam_bot_01",
+            "current_message": "老板你好，我们是深圳源头工厂一手货源一件代发，爆款低价供货，加我微信 wx_factory8899 详聊！",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertIsNone(result["decision"].get("ticket_id"))
+        self.assertNotIn("wx_factory8899", result["reply"]["text"])
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+        self.assertGreaterEqual(len(app.latest_state(self.db)["audits"]), 1)
+
+    def test_spam_qq_group_lure_without_order_blocked(self):
+        case = {
+            "user_id": "spam_bot_03",
+            "current_message": "你好，加QQ 88776655 进群免费领内部优惠券！",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertIn("qq:88***55", result["decision"]["spam_guard"]["masked_contacts"])
+
+    def test_spam_brushing_ad_with_phone_and_url_blocked_and_masked(self):
+        case = {
+            "user_id": "spam_bot_02",
+            "current_message": "专业淘宝刷单补单代运营冲销量，电话13812345678，点链接 https://t.cn/promo999 领方案",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        guard = result["decision"]["spam_guard"]
+        self.assertIn("phone:138****5678", guard["masked_contacts"])
+        self.assertNotIn("13812345678", str(guard))
+
+    def test_normal_buyer_sharing_phone_number_not_false_positive(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "你好，订单A1001还没发货，我新手机号是13987654321，不想要了申请全额退款。"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "refund_only")
+        self.assertIn("R02", result["decision"]["rules"])
+        self.assertNotIn("EX-SPAM-AD", result["decision"]["rules"])
+
+    def test_legit_order_with_off_platform_wechat_lure_escalates_human(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "订单A1001还没发货我要退款，别走平台了加我微信 wx_private99 私下转账返现吧"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R08", result["decision"]["rules"])
+        self.assertIn("EX-OFF-PLATFORM", result["decision"]["rules"])
+
+    def test_l1_obfuscated_homophone_and_dashed_phone_blocked(self):
+        case = {
+            "user_id": "spam_bot_04",
+            "current_message": "老板同款拿货价走量，加个绿泡泡或打 1-3-8-1-2-3-4-5-6-7-8 详聊",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L1_ANTI_OBFUSCATION_RULE")
+        self.assertIn("phone:138****5678", result["decision"]["spam_guard"]["masked_contacts"])
+
+    def test_l2_multimodal_qr_poster_ad_blocked_for_stranger(self):
+        case = {
+            "user_id": "stranger_99",
+            "current_message": "老板看看这个",
+            "conversation_history": [],
+            "evidence": {"provided": True, "images": [{"name": "poster.jpg", "media_type": "image/jpeg"}]},
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片是一张工厂批发报价单，底部带有微信二维码和招代理字样。",
+                "source": "vision_model:deepseek-v4.1-flash",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L2_MULTIMODAL_VISION_GUARD")
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+
+    def test_l3_subtle_slang_caught_by_llm_semantic_guard(self):
+        case = {
+            "user_id": "stranger_100",
+            "current_message": "老板您好，我们这边同款可以帮您压低三成进货成本，方便私下聊聊吗",
+            "conversation_history": [],
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_with_model",
+            return_value={
+                "extractor": "model",
+                "intent": "spam_ad",
+                "order_id": None,
+                "item_condition": "unknown",
+                "evidence_description": None,
+                "explicit_human": False,
+                "angry_or_distressed": False,
+                "spam_or_ad_detected": True,
+            },
+        ):
+            result = app.decide_after_sales(case, self.db, use_model=True)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L3_LLM_SEMANTIC_GUARD")
+
+    def test_cost_aware_gate_skips_trusted_buyer_and_scans_stranger(self):
+        trusted_gate = app.risk_engine.should_run_deep_spam_check(
+            user_profile={"account_age_days": 420},
+            has_store_order=True,
+            has_multimodal=False,
+            l1_result={"action": "pass", "gray_suspect": False, "inferred_after_sales": True},
+        )
+        self.assertFalse(trusted_gate["run_deep_check"])
+        self.assertEqual(trusted_gate["gate_tier"], "TRUSTED_SKIP")
+
+        stranger_gate = app.risk_engine.should_run_deep_spam_check(
+            user_profile={"account_age_days": 5},
+            has_store_order=False,
+            has_multimodal=True,
+            l1_result={"action": "pass", "gray_suspect": False, "inferred_after_sales": False},
+        )
+        self.assertTrue(stranger_gate["run_deep_check"])
+        self.assertEqual(stranger_gate["gate_tier"], "DEEP_SCAN_REQUIRED")
+
+    def test_short_wholesale_and_yiwu_spam_with_agent_greeting_never_refunds(self):
+        for msg in ("老板，批发价", "老板，义乌低价货源"):
+            case = {
+                "user_id": "buyer_001",
+                "order_id": "A1001",
+                "current_message": msg,
+                "conversation_history": [
+                    {"role": "assistant", "content": "您好，我是河套生活小店售后助手，已收到您的消息。请问这笔订单遇到了什么问题？"}
+                ],
+            }
+            result = self.run_case(case)
+            self.assertEqual(result["decision"]["disposition"], "spam_blocked", msg)
+            self.assertIn("EX-SPAM-AD", result["decision"]["rules"], msg)
+            self.assertEqual(app.get_db_order("A1001", self.db)["after_sales_state"], "none", msg)
+
+    def test_image_only_ad_blocked_even_after_prior_refund_turn(self):
+        case = {
+            "user_id": "buyer_001",
+            "order_id": "A1001",
+            "current_message": "[图片/视频]",
+            "conversation_history": [
+                {"role": "user", "content": "订单A1001还没发货，申请退款"},
+                {"role": "assistant", "content": "已为您登记模拟退款。"},
+            ],
+            "evidence": {"provided": True, "images": [{"name": "ad.jpg", "media_type": "image/jpeg"}]},
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片中仅有一行文字，内容为“老板，低价货源18129443002”，包含手机号码联系方式，属于商业推广或招揽信息。",
+                "source": "vision_model:deepseek-chat",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L2_MULTIMODAL_VISION_GUARD")
+        self.assertIn("image_phone:181****3002", result["decision"]["spam_guard"]["masked_contacts"])
+        self.assertIn("谢绝商业推广", result["reply"]["text"])
+
+    def test_rotten_fresh_fruit_colloquial_triggers_need_evidence_not_ask_order_id(self):
+        ord_404 = app.get_db_order("ORD-404", self.db)
+        res = self.run_case({
+            "user_id": ord_404["user_id"],
+            "order_id": "ORD-404",
+            "current_message": "请退款，烂了",
+            "conversation_history": [
+                {"role": "assistant", "content": "您好，我是河套生活小店售后助手，已收到您的消息。请问这笔订单遇到了什么问题？"},
+                {"role": "user", "content": "请退款"},
+            ],
+        })
+        self.assertEqual(res["facts"]["intent"], "quality_issue")
+        self.assertEqual(res["decision"]["disposition"], "need_evidence")
+        self.assertNotIn("确认订单号", res["reply"]["text"])
+
+    def test_known_order_bare_refund_asks_reason_not_order_id(self):
+        ord_404 = app.get_db_order("ORD-404", self.db)
+        res = self.run_case({
+            "user_id": ord_404["user_id"],
+            "order_id": "ORD-404",
+            "current_message": "请退款",
+            "conversation_history": [],
+        })
+        self.assertEqual(res["decision"]["disposition"], "need_more_info")
+        self.assertIn("ORD-404", res["reply"]["text"])
+        self.assertNotIn("确认订单号", res["reply"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
