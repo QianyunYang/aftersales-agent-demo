@@ -1935,6 +1935,8 @@ def counterfactual_advice(decision: dict[str, Any], facts: dict[str, Any], order
     if disposition == "need_more_info":
         if "EX-SHIPPING" in rules:
             return "当前只能确认未发货状态；具体发货时间需人工核实，催发货记录已保留。"
+        if decision.get("order_id"):
+            return "补充具体售后原因和商品当前状态后，可继续判定。"
         return "补充订单号、具体问题和商品当前状态后，可继续判定。"
     if disposition == "human_review":
         if "R11" in rules or "EX-WRONG-ITEM" in rules:
@@ -2697,12 +2699,16 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
             return set_decision("need_evidence", ["R-04", "EX-WRONG-ITEM"], "买家反馈发错货，但还没有提供收到的实物照片/视频；请补充实物、外包装和快递面单照片。")
         return set_decision("human_review", ["R-04", "EX-WRONG-ITEM"], "买家主张收到的不是订单商品，需人工核对库存、拣货记录和实际发货商品，暂不自动退款。")
 
-    if order.get("payment_status") == "paid" and order.get("shipment_status") in ("not_shipped", "unshipped"):
-        amount = round_money(order.get("paid_amount"))
-        return set_decision("refund_only", ["R02"], f"订单已付款但未发货，可全额仅退款 ¥{amount:.2f}（含已付运费），无需退回商品。",
-                            amount=amount, amount_cents=int(round(amount * 100)), remedy_type="REFUND",
-                            return_required=False, shipping_payer="seller",
-                            calc_trace={"status": "NOT_APPLICABLE", "reason": "未发货整单取消，按实付全额退"})
+    if str(order.get("payment_status") or "").lower() == "paid" and order.get("shipment_status") in ("not_shipped", "unshipped"):
+        if intent == "other" and re.search(r"发货|物流|什么时候|多久|到哪|催", str(case.get("current_message") or "")):
+            msg = f"已核实订单 {order.get('order_id')} 当前为未发货状态，暂时没有可用物流单号；我会记录您的催发货需求，具体发货时间需要人工确认。"
+            return set_decision("need_more_info", ["EX-SHIPPING"], msg, reply_text_hint=msg)
+        if intent in ("refund", "quality_issue", "no_reason"):
+            amount = round_money(order.get("paid_amount"))
+            return set_decision("refund_only", ["R02"], f"订单已付款但未发货，可全额仅退款 ¥{amount:.2f}（含已付运费），无需退回商品。",
+                                amount=amount, amount_cents=int(round(amount * 100)), remedy_type="REFUND",
+                                return_required=False, shipping_payer="seller",
+                                calc_trace={"status": "NOT_APPLICABLE", "reason": "未发货整单取消，按实付全额退"})
     if order.get("shipment_status") == "shipped":
         return set_decision("need_more_info", ["R-01"], "订单已发货但尚未签收，建议先拒收或联系物流拦截；如已签收，请说明商品状态后再走无理由或质量问题。")
 

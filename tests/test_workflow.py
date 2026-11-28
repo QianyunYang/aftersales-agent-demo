@@ -430,6 +430,33 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertIn("ORD-404", res["reply"]["text"])
         self.assertNotIn("确认订单号", res["reply"]["text"])
 
+    def test_unshipped_v4_order_cancels_for_full_refund_and_handles_shipping_inquiry(self):
+        # 复现浏览器实测发现的 bug：mock-v4 订单 payment_status 原为大写 "PAID" 导致未发货退款失效
+        for oid, expected_amount in (("ORD-101", 129.0), ("ORD-102", 168.0)):
+            order = app.get_db_order(oid, self.db)
+            res = self.run_case({
+                "user_id": order["user_id"],
+                "order_id": oid,
+                "current_message": "还没发货，帮我取消全额退款",
+                "conversation_history": [],
+            })
+            self.assertEqual(res["decision"]["disposition"], "refund_only", oid)
+            self.assertEqual(res["decision"]["amount"], expected_amount, oid)
+            self.assertIn("R02", res["decision"]["rules"], oid)
+
+        # 未发货单纯催发货绝不能误退款
+        ord_101_fresh_db = Path(self.tempdir.name) / "fresh_ship.sqlite3"
+        app.init_db(ord_101_fresh_db)
+        order_101 = app.get_db_order("ORD-101", ord_101_fresh_db)
+        res_ship = app.decide_after_sales({
+            "user_id": order_101["user_id"],
+            "order_id": "ORD-101",
+            "current_message": "请问什么时候发货呀？",
+            "conversation_history": [],
+        }, ord_101_fresh_db, use_model=False)
+        self.assertEqual(res_ship["decision"]["disposition"], "need_more_info")
+        self.assertIn("EX-SHIPPING", res_ship["decision"]["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()

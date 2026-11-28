@@ -184,6 +184,8 @@ def adapt_order(raw: dict[str, Any], buyer_address: str = "") -> dict[str, Any]:
         **raw,
         "user_id": raw.get("buyer_id"),
         "buyer_id": raw.get("buyer_id"),
+        "paid": str(raw.get("payment_status") or "paid").lower() in ("paid", "partially_refunded", "refunded"),
+        "payment_status": str(raw.get("payment_status") or "paid").lower(),
         "buyer_name": "",
         "buyer_phone": address.get("receiver_phone_masked", ""),
         "buyer_address": buyer_address,
