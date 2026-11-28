@@ -2444,10 +2444,19 @@ def infer_refund_item_ids(order: dict[str, Any], text: str) -> tuple[list[str], 
     if len(items) <= 1 or not text:
         return [], False
 
+    def item_key(item: dict[str, Any]) -> str:
+        return str(item.get("order_item_id") or item.get("product_id") or "")
+
     def terms_for(item: dict[str, Any]) -> list[str]:
         pid = str(item.get("product_id"))
+        oid_item = str(item.get("order_item_id") or "")
         product = PRODUCTS.get(pid, {})
-        return [t for t in [str(item.get("name", "")), pid, str(product.get("name", ""))] + PRODUCT_KEYWORDS.get(pid, []) if t]
+        base = [t for t in [str(item.get("name", "")), str(item.get("title_snapshot", "")), oid_item, pid, str(product.get("name", ""))] + PRODUCT_KEYWORDS.get(pid, []) if t]
+        # 支持同 SKU 不同版本（如 ORD-414 “典藏版” vs “支持空间音频”）
+        for extra_kw in ("典藏版", "空间音频", "普通版"):
+            if extra_kw in str(item.get("name", "")) or extra_kw in str(item.get("title_snapshot", "")):
+                base.append(extra_kw)
+        return base
 
     retain_re = re.compile(r"保留|不退|留着|留下|不要退|不用退|不想要退|继续要|还要")
     refund_re = re.compile(r"退|不要了|不想要|拒收")
@@ -2457,7 +2466,9 @@ def infer_refund_item_ids(order: dict[str, Any], text: str) -> tuple[list[str], 
     for clause in re.split(r"[。！？!?；;，,\n]", text):
         if not clause.strip():
             continue
-        mentioned = [str(i.get("product_id")) for i in items if any(t in clause for t in terms_for(i))]
+        # 若子句命中更具体的区分词（如“典藏版”），优先只匹配该子项
+        specific = [item_key(i) for i in items if any(k in clause and (k in str(i.get("name", "")) or k in str(i.get("order_item_id", ""))) for k in ("典藏版", "空间音频", str(i.get("order_item_id", ""))) if k)]
+        mentioned = specific or [item_key(i) for i in items if any(t in clause for t in terms_for(i))]
         if not mentioned:
             continue
         if retain_re.search(clause):
@@ -2470,7 +2481,7 @@ def infer_refund_item_ids(order: dict[str, Any], text: str) -> tuple[list[str], 
             return [], True  # 说“只退一件”却提到多件商品 → 追问
         return sorted(refund_ids), False
     if retained_ids:
-        remaining = [str(i.get("product_id")) for i in items if str(i.get("product_id")) not in retained_ids]
+        remaining = [item_key(i) for i in items if item_key(i) not in retained_ids]
         if len(remaining) == 1:
             return remaining, False  # 明确保留一件，另一件即退货对象
         return [], True  # 保留后仍有多件候选 → 追问
@@ -2714,7 +2725,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
     raw = order.get("_policy") if isinstance(order.get("_policy"), dict) else {}
     items = order.get("items") or []
     selected_ids = {str(value) for value in (facts.get("refund_item_ids") or []) if value}
-    selected_items = [item for item in items if str(item.get("order_item_id")) in selected_ids]
+    selected_items = [item for item in items if str(item.get("order_item_id")) in selected_ids or str(item.get("product_id")) in selected_ids]
     primary = selected_items[0] if len(selected_items) == 1 else (items[0] if items else {})
     product = products.get(str(primary.get("product_id")), {})
     code = str(primary.get("category_code") or product.get("category_code") or "")
