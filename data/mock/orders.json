@@ -251,7 +251,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-102-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-28T09:05:00+08:00",
         "confirmation_ref": "CONF-ORD-102-1"
       }
     ],
@@ -551,7 +551,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-202-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-27T08:30:00+08:00",
         "confirmation_ref": "CONF-ORD-202-1"
       }
     ],
@@ -688,7 +688,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-301-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-24T09:30:00+08:00",
         "confirmation_ref": "CONF-ORD-301-1"
       }
     ],
@@ -1282,7 +1282,11 @@
         "disclosure_ref": "DISC-NEAR-EXP-403",
         "confirmation_status": "NOT_CONFIRMED",
         "confirmed_at": null,
-        "confirmation_ref": null
+        "confirmation_ref": null,
+        "effective_at": "2026-10-08T00:00:00+08:00",
+        "trigger_event": "LOGISTICS_SIGNED_NEXT_DAY_ZERO",
+        "window": "168h",
+        "eligibility_conditions": "以临期排除须同时核验显著提示与买家本次购买确认"
       }
     ],
     "promotions": [],
@@ -1418,7 +1422,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-404-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-26T09:00:00+08:00",
         "confirmation_ref": "CONF-ORD-404-1"
       }
     ],
@@ -1555,7 +1559,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-405-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-21T20:00:00+08:00",
         "confirmation_ref": "CONF-ORD-405-1"
       }
     ],
@@ -4519,7 +4523,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-416-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-26T11:00:00+08:00",
         "confirmation_ref": "CONF-ORD-416-1"
       }
     ],
@@ -4656,7 +4660,7 @@
         "exclusion_reason": "PERISHABLE_GOODS",
         "disclosure_ref": "DISC-ORD-417-1",
         "confirmation_status": "CONFIRMED",
-        "confirmed_at": null,
+        "confirmed_at": "2026-11-26T12:30:00+08:00",
         "confirmation_ref": "CONF-ORD-417-1"
       }
     ],
