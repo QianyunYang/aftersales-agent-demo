@@ -51,7 +51,7 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .pane-head .subtle { margin-top: 4px; display: block; }
 .count { font-family: var(--mono); font-size: 12px; color: var(--accent); }
 .order-list { padding: 10px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.order-card { border: 1px solid var(--line); border-radius: 10px; padding: 9px; cursor: pointer; background: #fff; transition: border .15s, background .15s; display: flex; gap: 9px; align-items: flex-start; overflow: hidden; }
+.order-card { border: 1px solid var(--line); border-radius: 10px; padding: 9px; cursor: pointer; background: #fff; transition: border .15s, background .15s; display: flex; gap: 9px; align-items: flex-start; flex-shrink: 0; overflow-x: hidden; }
 .order-card:hover { border-color: #e3b19d; }
 .order-card.active { border-color: var(--accent); background: #fbf6f3; box-shadow: 0 0 0 2px rgba(217,119,87,.09); }
 .order-thumb { width: 54px; height: 54px; flex: 0 0 54px; border-radius: 8px; overflow: hidden; background: #f4f1eb; display: grid; place-items: center; color: #b9b1a5; font-size: 9px; }
