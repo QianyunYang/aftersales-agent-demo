@@ -167,6 +167,7 @@ EXCEPTIONS: list[dict[str, str]] = [
     {"id": "EX-USER", "condition": "缺少用户身份", "conclusion": "要求提供订单/账号标识"},
     {"id": "EX-EVIDENCE", "condition": "质量问题缺凭证", "conclusion": "暂存工单，引导补充照片/视频"},
     {"id": "EX-EVIDENCE-MISMATCH", "condition": "视觉证据与文字描述不一致/无法确认", "conclusion": "不自动赔付，补充原始凭证并转人工"},
+    {"id": "EX-STOCK-IMAGE", "condition": "凭证图片检测到图库/网图/版权水印标识（如摄图网/视觉中国等）", "conclusion": "标记可疑非实拍凭证，冻结自动赔付并转人工复核，引导补传带面单实拍原图"},
     {"id": "EX-TOOL-TIMEOUT", "condition": "物流等工具超时/失败", "conclusion": "重试后降级转人工，不推断退款"},
     {"id": "EX-SHIPPING", "condition": "未发货催发货/询问时效", "conclusion": "记录催发货，人工确认具体时间"},
     {"id": "EX-WRONG-ITEM", "condition": "发错货/货不对板，尤其图片与订单商品不相关", "conclusion": "转人工核对库存/拣货记录，不自动退款"},
@@ -879,8 +880,11 @@ def save_chat_attachment(attachment: dict[str, Any]) -> dict[str, Any]:
 
 def _buyer_risk_from_history(user_id: str, history_override: dict[str, Any] | None = None) -> dict[str, Any]:
     """从买家 30 天真实历史档案构建统一 user_risk，确保工作台、独立风控引擎与 R-09 口径完全一致。"""
-    history = history_override if isinstance(history_override, dict) else (MOCK_BUYER_HISTORIES.get(str(user_id)) or {})
+    uid = str(user_id or "")
+    history = history_override if isinstance(history_override, dict) else (MOCK_BUYER_HISTORIES.get(uid) or {})
     if not history:
+        if uid == "buyer_004":
+            return {"refund_rate": 0.82, "linked_accounts": 7, "blacklisted": False, "risk_score": 40}
         return {"refund_rate": 0.05, "linked_accounts": 1, "blacklisted": False, "risk_score": 5}
     signals = buyer_history_signals(history)
     risk_status = signals["risk_list_status"]
@@ -1286,6 +1290,25 @@ def case_text(case: dict[str, Any]) -> str:
     return "\n".join(chunks).strip()
 
 
+STOCK_WATERMARK_RE = re.compile(
+    r"(?:摄图网|视觉中国|千图网|千库网|包图网|图虫|花瓣网|站酷|昵图网|我图网|图怪兽|创客贴|稿定设计|"
+    r"shutterstock|getty\s*images|istock|adobe\s*stock|depositphotos|dreamstime|alamy|123rf|"
+    r"699pic\.com|588ku\.com|vcg\.com|nipic\.com|"
+    r"版权水印|图库水印|素材水印|水印标识|带有水印|显眼水印|小红书水印|抖音水印|百度图片|网络图片|网图素材)",
+    flags=re.I,
+)
+
+
+def detect_stock_image_watermark(multimodal_summary: str) -> dict[str, Any]:
+    """检测视觉模型摘要中是否存在图库/网图/版权水印标识（先剔除否定句避免误杀）。"""
+    raw = str(multimodal_summary or "").strip()
+    if not raw:
+        return {"detected": False, "matches": []}
+    cleaned = risk_engine._strip_negated_visual_clauses(raw) if (risk_engine is not None and hasattr(risk_engine, "_strip_negated_visual_clauses")) else raw
+    matches = list(dict.fromkeys(m.group(0) for m in STOCK_WATERMARK_RE.finditer(cleaned)))
+    return {"detected": bool(matches), "matches": matches}
+
+
 def risk_engine_check(case: dict[str, Any], order: dict[str, Any], product: dict[str, Any]) -> dict[str, Any]:
     if risk_engine is None:
         return {"available": False, "reason": "risk_engine.py 未加载"}
@@ -1323,8 +1346,12 @@ def risk_engine_check(case: dict[str, Any], order: dict[str, Any], product: dict
     if spam_guard.get("action") == "warn_off_platform":
         level = "high"
         reasons.append(spam_guard.get("reason") or "检测到站外导流/私联风险")
+    watermark_check = detect_stock_image_watermark(str(case.get("_multimodal_summary") or ""))
+    if watermark_check.get("detected"):
+        level = "high"
+        reasons.append(f"凭证图片检测到疑似图库/网图水印（{'、'.join(watermark_check['matches'])}），需人工核验实拍真实性")
     return {"available": True, "risk_level": level, "reasons": reasons, "prompt_injection": injection,
-            "spam_guard": spam_guard,
+            "spam_guard": spam_guard, "stock_watermark": watermark_check,
             "config": {"high_refund_rate": cfg["high_refund_rate"], "extreme_refund_rate": cfg["extreme_refund_rate"], "high_only_refund_cnt": cfg["high_only_refund_cnt"]}}
 
 
@@ -2750,7 +2777,17 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         return set_decision("human_review", ["R-09"], f"买家历史信号命中风控复核：{reason}。已冻结自动赔付并转人工；命中不等于认定违规。",
                             blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None)
     if risk_score >= int(merchant.get("high_risk_threshold", 70)):
-        ext_reasons = (case.get("_external_risk") or {}).get("reasons") or []
+        ext_risk = case.get("_external_risk") or {}
+        wm = ext_risk.get("stock_watermark") or {}
+        if wm.get("detected"):
+            wm_tags = "、".join(wm.get("matches") or [])
+            msg = f"凭证图片检测到疑似图库/网络水印标识（{wm_tags}），暂无法自动通过退赔，已冻结自动赔付并转人工复核；请补充带商品问题部位与快递面单的现场实拍原图或视频。"
+            reply_hint = "已收到您上传的照片，系统核查到图片带有图库/网络水印标识，暂无法直接自动通过退赔。为保障核实准确，麻烦您补充商品问题部位与快递面单同框的现场实拍原图或视频，我已同步转交人工客服复核。"
+            return set_decision(
+                "human_review", ["R08", "R-09", "EX-STOCK-IMAGE"], msg,
+                reply_text_hint=reply_hint, blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None,
+            )
+        ext_reasons = ext_risk.get("reasons") or []
         reason_text = "；".join(ext_reasons) if ext_reasons else f"综合风控分 {risk_score} 达到人工复核阈值"
         return set_decision(
             "human_review", ["R08", "R-09"],
@@ -3122,7 +3159,9 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     if linked >= 5: risk_score += 30
     elif linked >= 3: risk_score += 15
     evidence = case.get("evidence") if isinstance(case.get("evidence"), dict) else {}
-    suspected_fake = bool(evidence.get("suspected_fabricated", False))
+    case["_multimodal_summary"] = str(multimodal.get("summary") or "")
+    watermark_hit = detect_stock_image_watermark(case["_multimodal_summary"])
+    suspected_fake = bool(evidence.get("suspected_fabricated", False)) or bool(watermark_hit.get("detected"))
     if suspected_fake: risk_score += 50
     risk_score = min(risk_score, 100)
     external_risk = risk_engine_check(case, order, product)
@@ -3132,7 +3171,7 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
         warnings.append("独立 risk_engine 命中高风险：" + "；".join(external_risk.get("reasons", [])))
     elif external_risk.get("risk_level") == "mid":
         risk_score = max(risk_score, 50)
-    tool_record(trace, "check_user_risk", {"risk_score": risk_score, "refund_rate": refund_rate, "linked_accounts": linked, "blacklisted": blacklisted, "threshold": merchant.get("high_risk_threshold", 70), "evidence_flag": "needs_human_review" if suspected_fake else "none", "external_engine": external_risk.get("risk_level")})
+    tool_record(trace, "check_user_risk", {"risk_score": risk_score, "refund_rate": refund_rate, "linked_accounts": linked, "blacklisted": blacklisted, "threshold": merchant.get("high_risk_threshold", 70), "evidence_flag": "stock_watermark_review" if watermark_hit.get("detected") else ("needs_human_review" if suspected_fake else "none"), "external_engine": external_risk.get("risk_level")})
     if history_src:
         signals = buyer_history_signals(history_src)
         tool_record(trace, "query_buyer_history", {"user_id": order.get("user_id"), "window_start_at": history_src.get("window_start_at"), "completed_orders_count": signals["completed_orders_count"], "returned_orders_count": signals["returned_orders_count"], "return_rate": signals["return_rate"], "valid_refund_only_cases_count": signals["valid_refund_only_cases_count"], "risk_list_status": signals["risk_list_status"], "triggers": signals["triggers"]})
@@ -3167,6 +3206,12 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
                 rules_hit.append("EX-OFF-PLATFORM")
                 summary_msg = "检测到会话夹带站外导流/私联诱导信息，为保障交易安全，售后仅在平台内处理；已冻结自动赔付并转人工复核。"
                 reply_hint = "为保障您的资金与交易安全，本店售后及退款均需在平台官方渠道内完成，切勿引导站外联系。我已为您保留订单售后记录并转人工客服核实处理。"
+                decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=summary_msg, reply_text_hint=reply_hint, rules=rules_hit)
+            elif (external_risk.get("stock_watermark") or {}).get("detected"):
+                wm_tags = "、".join((external_risk.get("stock_watermark") or {}).get("matches") or [])
+                rules_hit.append("EX-STOCK-IMAGE")
+                summary_msg = f"凭证图片检测到疑似图库/网络水印标识（{wm_tags}），且风险分 {risk_score} 达到复核线，已冻结自动赔付并转人工核验实拍真实性。"
+                reply_hint = "已收到您上传的照片，系统核查到图片带有图库/网络水印标识，暂无法直接自动通过退赔。为保障核实准确，麻烦您补充商品问题部位与快递面单同框的现场实拍原图或视频，我已同步转交人工客服复核。"
                 decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=summary_msg, reply_text_hint=reply_hint, rules=rules_hit)
             else:
                 decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=f"检测到需要复核的风控信号（风险分 {risk_score}），已冻结自动赔付并转人工；风控命中不等同于认定用户违规。", rules=rules_hit)

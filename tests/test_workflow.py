@@ -557,6 +557,53 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertTrue(r_inj["decision"]["risk_engine"]["prompt_injection"])
         self.assertIn("R08", r_inj["decision"]["rules"])
 
+    def test_stock_photo_watermark_and_high_risk_a1004_freeze_to_human(self):
+        # 复现现场真实测试：A1004(buyer_004 高风险82%) + 上传带“摄图网 699pic.com”水印的碎杯图，绝不可自动退货退款！
+        self.assertEqual(app._buyer_risk_from_history("buyer_004")["refund_rate"], 0.82)
+        case = {
+            "user_id": "buyer_004",
+            "order_id": "A1004",
+            "current_message": "[图片/视频]",
+            "conversation_history": [{"role": "user", "content": "杯子碎了我要退款"}],
+            "evidence": {"provided": True, "images": [{"name": "broken_cup.png", "media_type": "image/png"}]},
+            "user_risk": app._buyer_risk_from_history("buyer_004"),
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片中可见一个白色陶瓷杯（带把手）已碎裂成多块。画面中央有“摄图网 699pic.com”水印标识。",
+                "source": "vision_model:deepseek-chat",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R08", result["decision"]["rules"])
+        self.assertIn("EX-STOCK-IMAGE", result["decision"]["rules"])
+        self.assertTrue(result["decision"]["risk_engine"]["stock_watermark"]["detected"])
+        self.assertIn("图库/网络水印标识", result["reply"]["text"])
+        # 即使低风险买家(ORD-402)上传网图水印，也同样拦截转人工
+        o402 = app.get_db_order("ORD-402", self.db)
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "画面中央带有视觉中国版权水印标识，显示坚果发霉。",
+                "source": "vision_model:deepseek-chat",
+                "modalities": ["image"],
+            },
+        ):
+            r402 = self.run_case({
+                "user_id": o402["user_id"], "order_id": "ORD-402",
+                "current_message": "发霉了我要退款",
+                "evidence": {"provided": True, "images": [{"name": "fake.jpg", "media_type": "image/jpeg"}]},
+            })
+        self.assertEqual(r402["decision"]["disposition"], "human_review")
+        self.assertIn("EX-STOCK-IMAGE", r402["decision"]["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()
