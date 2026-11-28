@@ -1454,10 +1454,10 @@ def offline_extract(case: dict[str, Any]) -> dict[str, Any]:
         return "other"
 
     # 当前消息优先；明确“先别退款/不退款”时不能沿用历史消息里的退款意图。
+    current_intent = intent_of(current)
     if re.search(r"先别退|先不要退|不要退款|别退款|不退款|不退了|先不处理", current):
         intent = "other"
     else:
-        current_intent = intent_of(current)
         detail_intent = intent_of(text)
         if current_intent in ("other", "refund") and detail_intent in ("quality_issue", "no_reason", "price_protection"):
             intent = detail_intent
@@ -1473,9 +1473,10 @@ def offline_extract(case: dict[str, Any]) -> dict[str, Any]:
     evidence = case.get("evidence") if isinstance(case.get("evidence"), dict) else {}
     explicit_human = bool(re.search(r"转人工|找人工|人工客服|人工处理", text))
     distressed = bool(re.search(r"骗子|投诉|气死|太差|愤怒|退款不然|我要曝光", text))
+    req_source = current if (current_intent not in ("other", "refund") or re.search(r"仅退款|退货退款|换新|换货|补发|价保", current)) else text
     return {
         "intent": intent, "order_id": order_id or None,
-        "request_type": detect_request_type(text, intent),
+        "request_type": detect_request_type(req_source, intent),
         "item_condition": condition,
         "evidence_description": evidence.get("description") or (text if evidence.get("provided") else None),
         "explicit_human": explicit_human, "angry_or_distressed": distressed,
@@ -2579,12 +2580,25 @@ def create_ticket(case: dict[str, Any], facts: dict[str, Any], decision: dict[st
     idem = f"{user_id}:{order_id}:{intent}"
     with connect(db_path) as db:
         row = db.execute("SELECT * FROM tickets WHERE idempotency_key=? ORDER BY created_at DESC LIMIT 1", (idem,)).fetchone()
-        if row:
-            return {"ticket_id": row["ticket_id"], "status": row["status"], "duplicate": True, "disposition": row["disposition"]}
-        ticket_id = "TKT-" + uuid.uuid4().hex[:8].upper()
         status = decision.get("ticket_status", "open")
         stored_decision = {key: value for key, value in decision.items()
                            if key not in ("rule_candidate", "similar_cases", "knowledge_refs")}
+        if row:
+            # 补证/补信息或已驳回路径在补充新事实后，沿用原工单号推进状态，而不是误报重复提交。
+            if row["status"] in ("awaiting_evidence", "awaiting_information", "closed"):
+                db.execute("""UPDATE tickets
+                              SET disposition=?, amount=?, rules_json=?, status=?, summary=?,
+                                  action=?, policy_refs_json=?, calc_trace_json=?, decision_json=?
+                              WHERE ticket_id=?""", (
+                    decision.get("disposition", "human_review"), decision.get("amount"),
+                    json_dumps(decision.get("rules", [])), status,
+                    decision.get("summary", "售后请求已记录"), decision.get("action"),
+                    json_dumps(decision.get("policy_refs", [])), json_dumps(decision.get("calc_trace", {})),
+                    json_dumps(stored_decision), row["ticket_id"],
+                ))
+                return {"ticket_id": row["ticket_id"], "status": status, "duplicate": False, "updated": True, "disposition": decision.get("disposition")}
+            return {"ticket_id": row["ticket_id"], "status": row["status"], "duplicate": True, "disposition": row["disposition"]}
+        ticket_id = "TKT-" + uuid.uuid4().hex[:8].upper()
         db.execute("""INSERT INTO tickets(ticket_id,idempotency_key,user_id,order_id,intent,disposition,
                       amount,rules_json,status,summary,created_at,action,policy_refs_json,
                       calc_trace_json,decision_json)
@@ -2850,7 +2864,7 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
             blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type=None,
         )
     state_now = order.get("after_sales_state")
-    if state_now not in (None, "none", "awaiting_information", "awaiting_evidence"):
+    if state_now not in (None, "none", "awaiting_information", "awaiting_evidence", "closed_no_refund"):
         settled_ids = {str(entry.get("order_item_id")) for entry in raw.get("refund_ledger") or []
                        if entry.get("order_item_id") and str(entry.get("refund_status")) == "SUCCEEDED"}
         covered_ids = settled_ids | set(prior_ticket_items or set())
@@ -2963,6 +2977,11 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
 
     if intent == "quality_issue":
         if not evidence_sufficient:
+            if not within_seven and warranty_days and age_days is not None and age_days <= warranty_days:
+                return set_decision(
+                    "need_evidence", ["R-04", "R-05"],
+                    f"已核实该订单已超 7 天无理由期（签收已 {age_days:.0f} 天），但商品仍在 {warranty_days} 天质保期内，可为您切换为质保换新/补发流程；请先补充能体现商品故障部位与订单关联的清晰照片或视频凭证，核实后即可办理换新/补发。",
+                )
             return set_decision("need_evidence", ["R-04"], "请补充能体现商品问题部位、包装和订单关联的清晰照片/视频、故障视频或批号/序列号；材料未齐前不做赔付结论。")
         if str(attrs.get("near_expiry_or_defect_disclosed")).lower() == "true":
             confirmed = any(str(s.get("confirmation_status") or "").upper() == "CONFIRMED"
@@ -2971,11 +2990,14 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
                 return set_decision("not_eligible", ["R-02"], "该商品已对临期/瑕疵做显著提示且本单已确认，个人原因退款不适用无理由路径；如有质量问题请继续举证。")
         if re.search(r"食品安全|食安|批量|集体|多人|同批次", text) and code in ("C07", "C08"):
             return set_decision("human_review", ["R-10"], "涉及食品安全或批量索赔，已转人工核对批次、到货状态和责任。")
-        if warranty_days and age_days is not None and age_days > quality_days:
+        if warranty_days and age_days is not None and (not within_seven or age_days > quality_days):
             if age_days <= warranty_days:
-                return set_decision("exchange", ["R-05"], f"已超质量售后常规窗口（{quality_days}天），但仍在该商品 {warranty_days} 天质保期内，按质保换新/补发处理，转人工确认履约方案。",
-                                    remedy_type="EXCHANGE", return_required=True, shipping_payer="seller",
-                                    amount=0.0, amount_cents=0)
+                return set_decision(
+                    "exchange", ["R-05"],
+                    f"已超 7 天无理由期（签收已 {age_days:.0f} 天），但反馈为质量问题且仍在该商品 {warranty_days} 天质保期内，已自动切换为质保换新/补发处理（不直接打款），运费由商家承担。",
+                    remedy_type="EXCHANGE", return_required=True, shipping_payer="seller",
+                    amount=0.0, amount_cents=0,
+                )
             return set_decision("not_eligible", ["R-05"], f"签收已 {age_days:.0f} 天，超过 {warranty_days} 天质保承诺，无法自动通过质保换新；保留依法可主张的其他售后路径。")
         calc = calc_refund_amount(order, facts.get("refund_item_ids"), responsibility="seller")
         decision["calc_trace"] = calc
@@ -3300,7 +3322,7 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
                 decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=summary_msg, reply_text_hint=reply_hint, rules=rules_hit)
             else:
                 decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", summary=f"检测到需要复核的风控信号（风险分 {risk_score}），已冻结自动赔付并转人工；风控命中不等同于认定用户违规。", rules=rules_hit)
-        elif order.get("after_sales_state") not in (None, "none", "awaiting_information", "awaiting_evidence"):
+        elif order.get("after_sales_state") not in (None, "none", "awaiting_information", "awaiting_evidence", "closed_no_refund"):
             decision.update(order_id=order_id, disposition="existing_case", ticket_status="existing", summary=f"该订单当前售后状态为“{order.get('after_sales_state')}”，请勿重复提交；可让人工查看已有记录。", rules=["R-DUPLICATE-STATE"])
         elif order.get("payment_status") == "paid" and order.get("shipment_status") in ("not_shipped", "unshipped") and intent in ("refund", "quality_issue", "no_reason"):
             amount = round_money(order.get("paid_amount"))

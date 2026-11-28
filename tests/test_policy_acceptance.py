@@ -123,6 +123,25 @@ class PolicyAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["decision"]["disposition"], "not_eligible")
         self.assertIn("R-05", result["decision"]["policy_refs"])
 
+    def test_no_reason_rejected_then_switches_to_warranty_exchange(self):
+        # Turn 1: buyer tries 7-day no-reason -> rejected & closed_no_refund
+        t1 = self.run_case("ORD-501", "七天无理由退款")
+        self.assertEqual(t1["decision"]["disposition"], "not_eligible")
+        self.assertEqual(app.get_db_order("ORD-501", self.db)["after_sales_state"], "closed_no_refund")
+        # Turn 2: buyer switches to quality issue ("充不进电") without evidence yet -> must NOT be blocked by closed_no_refund
+        t2 = self.run_case("ORD-501", "充不进电")
+        self.assertEqual(t2["decision"]["disposition"], "need_evidence")
+        self.assertIn("R-05", t2["decision"]["policy_refs"])
+        # Turn 3: buyer uploads evidence -> automatically switches to warranty exchange even without saying "换新"
+        t3 = self.run_case(
+            "ORD-501", "充不进电，已上传故障照片",
+            evidence={"provided": True, "description": "数据线无法充电照片", "sufficient": True},
+        )
+        self.assertEqual(t3["decision"]["disposition"], "exchange")
+        self.assertEqual(t3["decision"]["action"], "AUTO_APPROVE_EXCHANGE")
+        self.assertIn("R-05", t3["decision"]["policy_refs"])
+        self.assertEqual(app.get_db_order("ORD-501", self.db)["after_sales_state"], "exchange_pending")
+
     # ---- R-08 ----
     def test_low_value_refund_only_thresholds(self):
         evidence = {"provided": True, "description": "受潮/故障照片", "sufficient": True}
