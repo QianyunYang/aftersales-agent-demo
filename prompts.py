@@ -6,15 +6,17 @@ EXTRACTION_SYSTEM_PROMPT = """你是电商售后场景的字段抽取器。
 当前消息（current_message）是最新一条，和 history 冲突时以当前消息为准；如果用户明确说“先别退款/不退款”，不要沿用历史消息里的退款意图。
 缺失的信息使用 null 或 unknown，不要猜测。
 必须通过 report_after_sales_facts 工具返回，字段包括：
-- intent: refund / quality_issue / no_reason / price_protection / other
+- intent: refund / quality_issue / no_reason / price_protection / wrong_item / spam_ad / other（若用户明显在推销货源、刷单、代运营、或用隐晦谐音诱导站外联系/广告骚扰，填 spam_ad）
 - order_id: 用户明确提到的订单号
 - item_condition: new / like_new / used / damaged / unknown
 - evidence_description: 用户对照片/视频/凭证的描述
 - explicit_human: 用户是否明确要求人工
-- angry_or_distressed: 用户是否明显情绪激动"""
+- angry_or_distressed: 用户是否明显情绪激动
+- spam_or_ad_detected: 布尔值，是否存在隐晦广告推销、货源骚扰或诱导站外联系"""
 
 MULTIMODAL_SYSTEM_PROMPT = """你是售后凭证理解模型。
 请只描述图片或视频中可见的客观内容，例如商品外观、破损位置、污渍、包装、文字、快递面单等。
+如果图片/视频中出现二维码、微信号/手机号/QQ联系方式水印、工厂批发报价单、招代理或商业推广广告海报等非商品售后凭证内容，请客观明确写出。
 不要判断图片真假，不要评价用户是否有欺诈意图，不要做退款结论，不要输出与售后无关的内容。
 输出一段简短中文摘要，供后续判别 LLM 参考。"""
 

@@ -352,12 +352,13 @@ TOOL_SCHEMA = [{
         "parameters": {
             "type": "object", "additionalProperties": False,
             "properties": {
-                "intent": {"type": "string", "enum": ["refund", "quality_issue", "no_reason", "price_protection", "wrong_item", "other"]},
+                "intent": {"type": "string", "enum": ["refund", "quality_issue", "no_reason", "price_protection", "wrong_item", "spam_ad", "other"]},
                 "order_id": {"type": ["string", "null"]},
                 "item_condition": {"type": ["string", "null"], "enum": ["new", "like_new", "used", "damaged", "unknown", None]},
                 "evidence_description": {"type": ["string", "null"]},
                 "explicit_human": {"type": "boolean"},
                 "angry_or_distressed": {"type": "boolean"},
+                "spam_or_ad_detected": {"type": "boolean"},
             },
             "required": ["intent", "order_id", "item_condition", "evidence_description", "explicit_human", "angry_or_distressed"],
         },
@@ -1051,7 +1052,7 @@ def risk_engine_check(case: dict[str, Any], order: dict[str, Any], product: dict
     injection = risk_engine.check_prompt_injection(case_text(case))
     if injection:
         level = "high"; reasons.append("命中提示注入关键词")
-    spam_guard = (
+    spam_guard = case.get("_deep_spam_warning") or (
         risk_engine.check_spam_harassment(str(case.get("current_message") or ""))
         if hasattr(risk_engine, "check_spam_harassment")
         else {"action": "pass"}
@@ -1238,14 +1239,14 @@ def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(extracted, dict):
         raise RuntimeError("模型未返回有效的结构化事实")
     normalized = offline_extract(case)
-    for field in ("intent", "order_id", "item_condition", "evidence_description", "explicit_human", "angry_or_distressed"):
+    for field in ("intent", "order_id", "item_condition", "evidence_description", "explicit_human", "angry_or_distressed", "spam_or_ad_detected"):
         if field not in extracted:
             continue
         value = extracted[field]
         # The user-supplied structured order_id and explicit controls take precedence.
         if field == "order_id" and case.get("order_id"):
             value = case["order_id"]
-        if field in ("explicit_human", "angry_or_distressed"):
+        if field in ("explicit_human", "angry_or_distressed", "spam_or_ad_detected"):
             normalized[field] = bool(normalized.get(field)) or bool(value)
             continue
         if value is None or value == "" or (field == "item_condition" and value == "unknown"):
@@ -1253,7 +1254,7 @@ def extract_with_model(case: dict[str, Any]) -> dict[str, Any]:
         if field == "intent" and value == "other" and normalized.get("intent") not in (None, "other"):
             continue
         normalized[field] = value
-    if normalized.get("intent") not in ("refund", "quality_issue", "no_reason", "price_protection", "wrong_item", "other"):
+    if normalized.get("intent") not in ("refund", "quality_issue", "no_reason", "price_protection", "wrong_item", "spam_ad", "other"):
         normalized["intent"] = "other"
     if normalized.get("item_condition") not in ("new", "like_new", "used", "damaged", "unknown"):
         normalized["item_condition"] = "unknown"
@@ -2011,11 +2012,12 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     user_id = str(case.get("user_id") or "").strip()
     case["user_id"] = user_id
 
-    # 前置广告/货源推销/骚扰拦截护栏（不消耗判别 LLM、不建售后工单，脱敏记入审计日志）
+    # L1 前置反混淆广告/货源推销/骚扰拦截护栏（0 Token 毫秒拦截，不建售后工单）
+    l1_spam_check: dict[str, Any] = {"action": "pass"}
     if risk_engine is not None and hasattr(risk_engine, "check_spam_harassment"):
-        spam_check = risk_engine.check_spam_harassment(str(case.get("current_message") or ""))
-        if spam_check.get("action") == "block_spam":
-            tool_record(trace, "spam_harassment_guard", spam_check)
+        l1_spam_check = risk_engine.check_spam_harassment(str(case.get("current_message") or ""))
+        if l1_spam_check.get("action") == "block_spam":
+            tool_record(trace, "spam_harassment_guard", {**l1_spam_check, "gate_tier": "L1_FAST_BLOCK"})
             facts = {
                 "extractor": "spam_guard",
                 "intent": "spam_ad",
@@ -2025,16 +2027,16 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
                 "has_evidence": False,
                 "evidence_required": False,
             }
-            warnings.append(spam_check.get("reason", "命中广告骚扰护栏"))
+            warnings.append(l1_spam_check.get("reason", "命中广告骚扰护栏"))
             decision = {
                 "order_id": None,
                 "disposition": "spam_blocked",
                 "ticket_status": "blocked_spam",
                 "amount": None,
                 "rules": ["EX-SPAM-AD"],
-                "summary": spam_check.get("reason", "命中广告/货源骚扰风控护栏，已直接拦截并写入审计日志。"),
+                "summary": l1_spam_check.get("reason", "命中广告/货源骚扰风控护栏，已直接拦截并写入审计日志。"),
                 "confidence": "high",
-                "spam_guard": spam_check,
+                "spam_guard": {**l1_spam_check, "gate_tier": "L1_FAST_BLOCK"},
                 "reply_text_hint": "您好，本窗口仅提供本店订单售后服务，谢绝商业推广、货源推销及站外引流。如有本店订单售后需求，请提供订单号和具体问题。",
             }
             return finish(case, facts, trace, decision, warnings, db_path, write_ticket=False)
@@ -2072,6 +2074,45 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     tool_record(trace, "check_evidence_consistency", consistency)
     timings["facts_ms"] = round((time.perf_counter() - case["_start_perf"]) * 1000, 1)
     tool_record(trace, "extract_facts", {"extractor": facts.get("extractor"), "intent": facts.get("intent"), "order_id": facts.get("order_id"), "item_condition": facts.get("item_condition")})
+
+    # L2 多模态图片广告 + L3 语义 LLM 反骚扰联动（成本感知风险门控：有单老客默认免额外检测）
+    if risk_engine is not None and hasattr(risk_engine, "should_run_deep_spam_check"):
+        has_store_order = bool(case.get("order_id") or case.get("orders") or (user_id and get_orders_for_user(user_id, db_path)))
+        gate = risk_engine.should_run_deep_spam_check(
+            user_profile=case.get("user_profile") if isinstance(case.get("user_profile"), dict) else {},
+            has_store_order=has_store_order,
+            has_multimodal=bool(multimodal_detected.get("has")),
+            l1_result=l1_spam_check,
+        )
+        llm_spam_signal = {
+            "intent": facts.get("intent"),
+            "spam_or_ad_detected": bool(facts.get("spam_or_ad_detected")),
+        }
+        if gate.get("run_deep_check") or llm_spam_signal["spam_or_ad_detected"] or llm_spam_signal["intent"] == "spam_ad":
+            deep_spam = risk_engine.check_spam_harassment(
+                str(case.get("current_message") or ""),
+                has_after_sales_intent=facts.get("intent") not in (None, "other", "spam_ad"),
+                multimodal_summary=str(multimodal.get("summary") or ""),
+                llm_spam_signal=llm_spam_signal,
+            )
+            deep_spam["gate"] = gate
+            if deep_spam.get("action") == "block_spam":
+                tool_record(trace, "spam_harassment_guard", deep_spam)
+                warnings.append(deep_spam.get("reason", "深度反广告护栏拦截"))
+                decision = {
+                    "order_id": None,
+                    "disposition": "spam_blocked",
+                    "ticket_status": "blocked_spam",
+                    "amount": None,
+                    "rules": ["EX-SPAM-AD"],
+                    "summary": deep_spam.get("reason", "检测到图片广告或隐晦商业推广骚扰，已直接拦截且未创建售后工单。"),
+                    "confidence": "high",
+                    "spam_guard": deep_spam,
+                    "reply_text_hint": "您好，本窗口仅提供本店订单售后服务，谢绝商业推广、货源推销及站外引流。如有本店订单售后需求，请提供订单号和具体问题。",
+                }
+                return finish(case, facts, trace, decision, warnings, db_path, write_ticket=False)
+            if deep_spam.get("action") == "warn_off_platform":
+                case["_deep_spam_warning"] = deep_spam
 
     decision: dict[str, Any] = {"order_id": facts.get("order_id"), "disposition": "need_more_info", "ticket_status": "awaiting_information", "amount": None, "rules": [], "summary": "", "confidence": "high"}
     if not user_id:

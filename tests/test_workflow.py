@@ -281,6 +281,85 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertIn("R08", result["decision"]["rules"])
         self.assertIn("EX-OFF-PLATFORM", result["decision"]["rules"])
 
+    def test_l1_obfuscated_homophone_and_dashed_phone_blocked(self):
+        case = {
+            "user_id": "spam_bot_04",
+            "current_message": "老板同款拿货价走量，加个绿泡泡或打 1-3-8-1-2-3-4-5-6-7-8 详聊",
+            "conversation_history": [],
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L1_ANTI_OBFUSCATION_RULE")
+        self.assertIn("phone:138****5678", result["decision"]["spam_guard"]["masked_contacts"])
+
+    def test_l2_multimodal_qr_poster_ad_blocked_for_stranger(self):
+        case = {
+            "user_id": "stranger_99",
+            "current_message": "老板看看这个",
+            "conversation_history": [],
+            "evidence": {"provided": True, "images": [{"name": "poster.jpg", "media_type": "image/jpeg"}]},
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_multimodal",
+            return_value={
+                "used": True,
+                "summary": "图片是一张工厂批发报价单，底部带有微信二维码和招代理字样。",
+                "source": "vision_model:deepseek-v4.1-flash",
+                "modalities": ["image"],
+            },
+        ):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L2_MULTIMODAL_VISION_GUARD")
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+
+    def test_l3_subtle_slang_caught_by_llm_semantic_guard(self):
+        case = {
+            "user_id": "stranger_100",
+            "current_message": "老板您好，我们这边同款可以帮您压低三成进货成本，方便私下聊聊吗",
+            "conversation_history": [],
+        }
+        with unittest.mock.patch.object(
+            app,
+            "extract_with_model",
+            return_value={
+                "extractor": "model",
+                "intent": "spam_ad",
+                "order_id": None,
+                "item_condition": "unknown",
+                "evidence_description": None,
+                "explicit_human": False,
+                "angry_or_distressed": False,
+                "spam_or_ad_detected": True,
+            },
+        ):
+            result = app.decide_after_sales(case, self.db, use_model=True)
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertIn("EX-SPAM-AD", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L3_LLM_SEMANTIC_GUARD")
+
+    def test_cost_aware_gate_skips_trusted_buyer_and_scans_stranger(self):
+        trusted_gate = app.risk_engine.should_run_deep_spam_check(
+            user_profile={"account_age_days": 420},
+            has_store_order=True,
+            has_multimodal=False,
+            l1_result={"action": "pass", "gray_suspect": False, "inferred_after_sales": True},
+        )
+        self.assertFalse(trusted_gate["run_deep_check"])
+        self.assertEqual(trusted_gate["gate_tier"], "TRUSTED_SKIP")
+
+        stranger_gate = app.risk_engine.should_run_deep_spam_check(
+            user_profile={"account_age_days": 5},
+            has_store_order=False,
+            has_multimodal=True,
+            l1_result={"action": "pass", "gray_suspect": False, "inferred_after_sales": False},
+        )
+        self.assertTrue(stranger_gate["run_deep_check"])
+        self.assertEqual(stranger_gate["gate_tier"], "DEEP_SCAN_REQUIRED")
+
 
 if __name__ == "__main__":
     unittest.main()

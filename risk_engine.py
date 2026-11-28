@@ -44,17 +44,27 @@ RISK_CONFIG = {
             "一手货源", "源头工厂", "厂家直销", "工厂直发", "批发代发", "一件代发",
             "招代理", "低价供货", "供货合作", "同款低价", "外贸尾单", "原单高仿",
             "刷单", "补单", "代运营", "冲销量", "推广引流", "兼职日结",
-            "商务合作", "货源渠道", "清仓甩卖", "免费领样品", "爆款货源", "工厂货源"
+            "商务合作", "货源渠道", "清仓甩卖", "免费领样品", "爆款货源", "工厂货源",
+            "拿货价", "厂里直出", "拍a发b", "走量价", "源头厂"
         ],
         "off_platform_keywords": [
             "加我微信", "加微信", "加微", "加vx", "加v", "v信", "威信", "微信号",
             "加qq", "加扣扣", "拉群", "进群", "私下转账", "私下返现", "站外交易",
-            "扫码领", "点链接", "联系我微信", "私聊返现"
+            "扫码领", "点链接", "联系我微信", "私聊返现",
+            "绿泡泡", "地球号", "企鹅号", "薇芯", "威芯", "徽信", "v⭐", "v❤", "薇❤", "小飞机"
+        ],
+        "gray_suspect_keywords": [
+            "合作", "成本价", "进货价", "批发", "代理", "走量", "私聊", "懂的来", "看看这个"
+        ],
+        "visual_ad_keywords": [
+            "二维码", "招代理", "报价单", "批发价目", "广告海报", "推广海报",
+            "联系方式水印", "微信号水印", "扫码添加", "名片", "货源", "商业推广"
         ],
         "after_sales_hint_keywords": [
             "退款", "退货", "换货", "补发", "破损", "坏了", "质量问题", "发错货",
             "少件", "没发货", "物流", "价保", "签收", "订单", "快递", "裂纹", "故障"
-        ]
+        ],
+        "trusted_min_account_age_days": 30
     }
 }
 
@@ -370,61 +380,147 @@ def _mask_handle(handle: str) -> str:
     return f"{handle[:2]}***{handle[-2:]}"
 
 
+def _normalize_for_spam_check(text: str) -> str:
+    """反混淆归一化：全角转半角、中文数字转阿拉伯数字、清理数字间拆字分隔符。"""
+    # 全角 ASCII 转半角
+    chars = []
+    for ch in text:
+        code = ord(ch)
+        if 0xFF01 <= code <= 0xFF5E:
+            chars.append(chr(code - 0xFEE0))
+        elif code == 0x3000:
+            chars.append(" ")
+        else:
+            chars.append(ch)
+    norm = "".join(chars)
+    # 中文数字（含“幺”）折叠，便于识别如“一三八...”拆字手机号
+    cn_map = str.maketrans("零〇一幺二三四五六七八九壹贰叁肆伍陆柒捌玖", "001123456789123456789")
+    norm_digits = norm.translate(cn_map)
+    # 将 1-3-8-1-2-3-4-5-6-7-8 / 1 3 8 ... 折叠为连续数字串
+    compact_digits = re.sub(r"(?<=\d)[\s\-_.*·•/]+(?=\d)", "", norm_digits)
+    return compact_digits
+
+
+def should_run_deep_spam_check(
+    *,
+    user_profile: Optional[Dict] = None,
+    has_store_order: bool = False,
+    has_multimodal: bool = False,
+    l1_result: Optional[Dict] = None,
+) -> Dict:
+    """
+    成本感知风险门控：决定是否对该用户触发 L2(多模态视觉反广告) / L3(LLM深度语义反广告)。
+    高信任有单老客直接放行（0 额外成本），仅对陌生无单号、新号、灰度可疑或无售后发图账号做深度检测。
+    """
+    cfg = RISK_CONFIG["spam_harassment"]
+    l1 = l1_result or {}
+    if l1.get("action") == "block_spam":
+        return {
+            "run_deep_check": False,
+            "gate_tier": "L1_FAST_BLOCK",
+            "reasons": ["L1规则快通道已直接拦截，无需消耗LLM"],
+        }
+
+    reasons: List[str] = []
+    profile = user_profile or {}
+    age = profile.get("account_age_days")
+    if not has_store_order:
+        reasons.append("无本店有效订单的陌生进线账号")
+    if age is not None and int(age) < int(cfg.get("trusted_min_account_age_days", 30)):
+        reasons.append(f"注册账龄仅{age}天（<30天新号）")
+    if l1.get("gray_suspect") or l1.get("action") == "warn_off_platform":
+        reasons.append("L1命中隐晦/谐音/外联灰度信号")
+    if has_multimodal and not l1.get("inferred_after_sales"):
+        reasons.append("无明确售后诉求却发送图片/视频（疑似二维码或报价单海报）")
+
+    if reasons:
+        return {
+            "run_deep_check": True,
+            "gate_tier": "DEEP_SCAN_REQUIRED",
+            "reasons": reasons,
+        }
+    return {
+        "run_deep_check": False,
+        "gate_tier": "TRUSTED_SKIP",
+        "reasons": ["高信任有单老客且无灰度可疑信号，免跑额外反广告LLM以节省成本"],
+    }
+
+
 def check_spam_harassment(
     user_input: str,
     *,
     has_after_sales_intent: bool = False,
+    multimodal_summary: str = "",
+    llm_spam_signal: Optional[Dict] = None,
 ) -> Dict:
     """
-    广告推销、货源骚扰与站外导流检测（兼顾正常买家留手机号防误杀）。
+    三层反广告/货源骚扰/站外引流检测（L1反混淆快通道 + L2多模态视觉摘要 + L3语义LLM兜底）。
     返回 action:
-      - "block_spam": 明确广告/货源推销/外链骚扰 → 前置直接拦截，不调判别 LLM、不建售后工单
-      - "warn_off_platform": 有真实售后意图但夹带站外导流/私联诱导 → 不误杀正当售后，转人工核验
-      - "pass": 正常消息（含正常买家留手机号改派送/查单，自动脱敏放行）
+      - "block_spam": 明确广告/货源推销/图片二维码海报骚扰 → 直接拦截，不建售后工单
+      - "warn_off_platform": 有真实售后意图但夹带站外导流/私联诱导 → 保留售后路径并转人工核验
+      - "pass": 正常消息（含正常买家留手机号查单/改派送电话，自动脱敏放行）
     """
-    text = str(user_input or "").strip()
-    lower = text.lower()
+    raw_text = str(user_input or "").strip()
+    norm_text = _normalize_for_spam_check(raw_text)
+    lower = norm_text.lower()
     cfg = RISK_CONFIG["spam_harassment"]
 
     ad_hits = [kw for kw in cfg["ad_keywords"] if kw.lower() in lower]
     off_platform_hits = [kw for kw in cfg["off_platform_keywords"] if kw.lower() in lower]
+    gray_hits = [kw for kw in cfg.get("gray_suspect_keywords", []) if kw.lower() in lower]
 
-    phones = re.findall(r"(?<!\d)1[3-9]\d{9}(?!\d)", text)
+    phones = re.findall(r"(?<!\d)1[3-9]\d{9}(?!\d)", norm_text)
     wechat_ids = re.findall(
-        r"(?:微信|微信号|wx|vx|v信|威信)\s*[:：号\s]*([a-zA-Z][a-zA-Z0-9_-]{4,19})",
-        text,
+        r"(?:微信|微信号|wx|vx|v信|威信|薇芯|威芯|绿泡泡)\s*[:：号\s]*([a-zA-Z][a-zA-Z0-9_-]{4,19})",
+        norm_text,
         flags=re.I,
     )
-    qq_ids = re.findall(r"(?:qq|扣扣)\s*[:：号\s]*(\d{5,12})", text, flags=re.I)
-    urls = re.findall(r"https?://\S+|www\.\S+|t\.cn/\S+", text, flags=re.I)
+    qq_ids = re.findall(r"(?:qq|扣扣|企鹅号)\s*[:：号\s]*(\d{5,12})", norm_text, flags=re.I)
+    urls = re.findall(r"https?://\S+|www\.\S+|t\.cn/\S+", norm_text, flags=re.I)
 
     masked_contacts: List[str] = (
         [f"phone:{_mask_phone(p)}" for p in phones]
         + [f"wechat:{_mask_handle(w)}" for w in wechat_ids]
         + [f"qq:{_mask_handle(q)}" for q in qq_ids]
     )
-    has_order_ref = bool(re.search(r"\b(?:A\d{4,}|ORD[-_]?\d{3,})\b", text, flags=re.I))
+    has_order_ref = bool(re.search(r"\b(?:A\d{4,}|ORD[-_]?\d{3,})\b", raw_text, flags=re.I))
     inferred_after_sales = (
         has_after_sales_intent
         or has_order_ref
-        or any(kw in text for kw in cfg["after_sales_hint_keywords"])
+        or any(kw in raw_text for kw in cfg["after_sales_hint_keywords"])
     )
 
     has_off_platform_contact = bool(wechat_ids or qq_ids or urls)
     has_any_contact = bool(phones or wechat_ids or qq_ids or urls)
 
-    # 1. 明确广告/货源/刷单推销或无售后意图的外联导流 → 直接前置拦截
+    # L2 多模态图片广告/二维码/报价单检测
+    visual_text = str(multimodal_summary or "").strip()
+    visual_ad_hits = [kw for kw in cfg.get("visual_ad_keywords", []) if kw in visual_text] if visual_text else []
+
+    # L3 LLM 语义兜底信号（专治绕过词库的隐晦黑话）
+    llm_sig = llm_spam_signal or {}
+    llm_detected_spam = bool(llm_sig.get("spam_or_ad_detected")) or llm_sig.get("intent") == "spam_ad"
+
+    base_meta = {
+        "ad_keywords": ad_hits,
+        "off_platform_keywords": off_platform_hits,
+        "visual_ad_keywords": visual_ad_hits,
+        "gray_suspect": bool(gray_hits or off_platform_hits or ad_hits),
+        "inferred_after_sales": inferred_after_sales,
+        "masked_contacts": masked_contacts,
+        "url_count": len(urls),
+    }
+
+    # 1a. L1 反混淆规则快通道拦截
     if ad_hits and (has_any_contact or off_platform_hits or not inferred_after_sales):
         return {
+            **base_meta,
             "action": "block_spam",
             "is_spam": True,
             "risk_level": "high",
             "rule_id": "EX-SPAM-AD",
-            "ad_keywords": ad_hits,
-            "off_platform_keywords": off_platform_hits,
-            "masked_contacts": masked_contacts,
-            "url_count": len(urls),
-            "reason": "命中商业广告/货源推销及骚扰引流特征，已由前置风控护栏拦截（未消耗大模型、未创建售后工单）",
+            "detection_layer": "L1_ANTI_OBFUSCATION_RULE",
+            "reason": "L1反混淆风控护栏命中商业广告/货源推销及骚扰引流特征（未消耗大模型、未创建售后工单）",
         }
     if not inferred_after_sales and (
         (off_platform_hits and has_any_contact)
@@ -432,41 +528,79 @@ def check_spam_harassment(
         or bool(urls)
     ):
         return {
+            **base_meta,
             "action": "block_spam",
             "is_spam": True,
             "risk_level": "high",
             "rule_id": "EX-SPAM-AD",
-            "ad_keywords": ad_hits,
-            "off_platform_keywords": off_platform_hits,
-            "masked_contacts": masked_contacts,
-            "url_count": len(urls),
-            "reason": "检测到无订单售后意图的站外联系方式/外链导流骚扰，已由前置风控护栏拦截",
+            "detection_layer": "L1_ANTI_OBFUSCATION_RULE",
+            "reason": "L1反混淆风控护栏检测到无订单售后意图的站外联系方式/外链导流骚扰",
+        }
+
+    # 1b. L2 多模态视觉图片广告/二维码拦截
+    if visual_ad_hits:
+        if not inferred_after_sales:
+            return {
+                **base_meta,
+                "action": "block_spam",
+                "is_spam": True,
+                "risk_level": "high",
+                "rule_id": "EX-SPAM-AD",
+                "detection_layer": "L2_MULTIMODAL_VISION_GUARD",
+                "reason": f"L2多模态视觉护栏识别到图片含商业广告/二维码/报价单特征（{'、'.join(visual_ad_hits)}），已直接拦截且不建单",
+            }
+        return {
+            **base_meta,
+            "action": "warn_off_platform",
+            "is_spam": False,
+            "risk_level": "high",
+            "rule_id": "EX-OFF-PLATFORM",
+            "detection_layer": "L2_MULTIMODAL_VISION_GUARD",
+            "reason": f"售后图片中检测到站外二维码/广告推广信息（{'、'.join(visual_ad_hits)}），冻结自动赔付并转人工核验",
+        }
+
+    # 1c. L3 语义 LLM 兜底拦截（抓极隐晦委婉推销/新谐音）
+    if llm_detected_spam:
+        if not inferred_after_sales:
+            return {
+                **base_meta,
+                "action": "block_spam",
+                "is_spam": True,
+                "risk_level": "high",
+                "rule_id": "EX-SPAM-AD",
+                "detection_layer": "L3_LLM_SEMANTIC_GUARD",
+                "reason": "L3语义LLM识别到隐晦商业推广/货源骚扰意图，已直接拦截且不创建售后工单",
+            }
+        return {
+            **base_meta,
+            "action": "warn_off_platform",
+            "is_spam": False,
+            "risk_level": "high",
+            "rule_id": "EX-OFF-PLATFORM",
+            "detection_layer": "L3_LLM_SEMANTIC_GUARD",
+            "reason": "L3语义LLM识别到售后会话夹带隐晦推广/站外导流意图，冻结自动赔付转人工复核",
         }
 
     # 2. 有正当售后诉求但夹带站外导流/加微私了/广告推销 → 保留售后路径但抬升风控转人工
     if inferred_after_sales and (off_platform_hits or ad_hits or has_off_platform_contact):
         return {
+            **base_meta,
             "action": "warn_off_platform",
             "is_spam": False,
             "risk_level": "high",
             "rule_id": "EX-OFF-PLATFORM",
-            "ad_keywords": ad_hits,
-            "off_platform_keywords": off_platform_hits,
-            "masked_contacts": masked_contacts,
-            "url_count": len(urls),
+            "detection_layer": "L1_ANTI_OBFUSCATION_RULE",
             "reason": "售后会话中夹带站外联系/导流或推销信息，冻结自动赔付并转人工在平台内核验处理",
         }
 
     # 3. 正常消息（含正常买家仅留手机号查单/改派送电话，零误杀并脱敏记录）
     return {
+        **base_meta,
         "action": "pass",
         "is_spam": False,
         "risk_level": "low",
         "rule_id": None,
-        "ad_keywords": [],
-        "off_platform_keywords": [],
-        "masked_contacts": masked_contacts,
-        "url_count": 0,
+        "detection_layer": "L1_PASS",
         "reason": "正常售后消息" + ("（已对买家手机号脱敏留痕，未触发广告误杀）" if phones else ""),
     }
 
