@@ -1138,7 +1138,7 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             if isinstance(meta.get("client_context"), dict) and not simulation.get("client_context"):
                 simulation["client_context"] = dict(meta["client_context"])
         case = _chat_case(session_row, history, text, attachments, simulation)
-        case["_intel_db_path"] = DB_PATH
+        case["_intel_db_path"] = str(DB_PATH)
         # Stream reasoning into the backend inspector while preserving the buyer-facing reply.
         def on_thinking(chunk: str) -> None:
             with CHAT_LOCK:
