@@ -67,9 +67,21 @@ async function loadApiStatus() {
 
 function visibleOrders() {
   if (orderFilter === 'mock') return allOrders.filter((order) => order.dataset === 'mock-v4');
+  if (orderFilter === 'risk') {
+    const rank = { high: 0, mid: 1, low: 2 };
+    return allOrders
+      .filter((order) => order.buyer_risk && (order.buyer_risk.level === 'high' || order.buyer_risk.level === 'mid'))
+      .sort((a, b) => (rank[a.buyer_risk.level] ?? 9) - (rank[b.buyer_risk.level] ?? 9));
+  }
   if (orderFilter === 'demo') return allOrders.filter((order) => order.dataset !== 'mock-v4');
   if (orderFilter === 'pending') return allOrders.filter((order) => PENDING_STATES.has(order.after_sales_state));
   return allOrders;
+}
+
+function riskBadgeHtml(risk) {
+  if (!risk || !risk.label) return '';
+  const level = risk.level === 'high' ? 'high' : risk.level === 'mid' ? 'mid' : 'low';
+  return `<span class="risk-badge ${level}" title="${esc(risk.detail || risk.label)}">${esc(risk.label)}</span>`;
 }
 
 function renderOrderList() {
@@ -86,7 +98,7 @@ function renderOrderList() {
           <span class="amount">¥${Number(order.paid_amount || 0).toFixed(2)}</span>
         </div>
         <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}</div>
-        <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${esc(order.buyer_phone || '')}</div>
+        <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${riskBadgeHtml(order.buyer_risk)}</div>
         <div class="meta">
           <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
           <span>${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span>
@@ -163,7 +175,8 @@ async function openOrderDetail(orderId) {
     $('#detailQty').textContent = `数量 × ${(order.items && order.items[0] && order.items[0].quantity) || 1}`;
     const attrs = order.product_attributes || product.attributes || {};
     $('#detailAttrs').innerHTML = Object.entries(attrs).map(([key, value]) => `<div>${esc(key)}<b>${esc(value)}</b></div>`).join('') || '<div>商品属性：标准款</div>';
-    $('#detailBuyer').innerHTML = `<div>${esc(order.buyer_name || '买家')} · ${esc(order.buyer_phone || '')}</div><div>${esc(order.buyer_address || '')}</div>`;
+    const risk = order.buyer_risk || null;
+    $('#detailBuyer').innerHTML = `<div>${esc(order.buyer_name || '买家')} · ${esc(order.buyer_phone || '')} ${riskBadgeHtml(risk)}</div><div>${esc(order.buyer_address || '')}</div>${risk && risk.detail ? `<div class="buyer-risk-line ${esc(risk.level || 'low')}">风控画像：${esc(risk.detail)}</div>` : ''}`;
     renderOrderDetailTab('order');
     $('#orderDetailModal').classList.remove('hidden');
   } catch (err) {
@@ -263,7 +276,7 @@ function renderChat(state) {
         <strong>${esc(order.product_name || '商品')} × ${esc((order.items && order.items[0] && order.items[0].quantity) || 1)} · ¥${Number(order.paid_amount || 0).toFixed(2)}</strong>
         <div>买家：${esc(order.buyer_name || '')} · ${esc(order.buyer_address || '')}</div>
         <div>付款：${order.payment_status === 'paid' ? '已付款' : esc(order.payment_status || '未付款')}${order.paid_at ? ' · ' + esc(order.paid_at.replace('T', ' ').slice(0, 16)) : ''} · 下单 ${esc((order.created_at || '').replace('T',' ').slice(0,16))}</div>
-        <div class="detail-tags"><span class="order-state">${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span><span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span></div>
+        <div class="detail-tags"><span class="order-state">${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span><span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>${riskBadgeHtml(order.buyer_risk)}</div>
       </div>`;
   } else {
     orderDetail.classList.add('hidden');
@@ -381,6 +394,9 @@ function renderInspector(result) {
         <span>本次净退款</span><b>¥${Number(calc.amount || 0).toFixed(2)}</b>
       </div>
     </details>` : '';
+  const bh = decision.buyer_history && decision.buyer_history.signals ? decision.buyer_history.signals : null;
+  const bhLevel = bh ? (bh.triggered ? 'high' : (bh.return_rate >= 0.3 ? 'mid' : 'low')) : '';
+  const bhBanner = bh ? `<div class="buyer-risk-line ${bhLevel}">买家风控画像：近30天 ${bh.completed_orders_count}单退${bh.returned_orders_count}单(${Math.round((bh.return_rate || 0) * 100)}%) · 仅退款${bh.valid_refund_only_cases_count}次 · 名单:${esc(bh.risk_list_status)}${bh.verified_item_swap_flag ? ' · 有调包记录' : ''}</div>` : '';
   $('#decisionCard').innerHTML = `
     <div class="top">
       <span class="decision-tag">${esc(judgeMode === 'llm' ? 'LLM 判定' : judgeMode === 'rule_fallback' ? 'LLM 回退' : '规则判定')}</span>
@@ -388,6 +404,7 @@ function renderInspector(result) {
       ${amount ? `<span class="decision-amount">${esc(amount)}</span>` : ''}
     </div>
     <div class="decision-summary">${esc(decision.summary || '')}</div>
+    ${bhBanner}
     ${decision.counterfactual ? `<div class="counterfactual">下一步：${esc(decision.counterfactual)}</div>` : ''}
     ${decision.retention ? `<div class="retention">挽单建议：${esc(decision.retention.suggestion)}</div>` : ''}
     ${(decision.state_before || decision.state_after) ? `<div class="state-change">状态变化：${esc(STATUS_LABEL[decision.state_before] || decision.state_before || 'none')} → ${esc(STATUS_LABEL[decision.state_after] || decision.state_after || 'none')}</div>` : ''}

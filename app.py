@@ -600,6 +600,36 @@ def init_db(db_path: Path | str | None = None) -> None:
                         str(order.get("after_sales_state") or "none"), now_iso()))
 
 
+def _buyer_risk_badge(user_id: str, order_id: str | None = None) -> dict[str, Any]:
+    """供工作台订单列表/详情页/后台面板展示买家风险等级与近30天画像（仅后台可见，不进入买家回复）。"""
+    uid = str(user_id or "")
+    history = MOCK_BUYER_HISTORIES.get(uid)
+    if history:
+        s = buyer_history_signals(history)
+        comp = s["completed_orders_count"]
+        ret = s["returned_orders_count"]
+        rate_pct = int(round(s["return_rate"] * 100))
+        ro = s["valid_refund_only_cases_count"]
+        status = s["risk_list_status"]
+        swap = s["verified_item_swap_flag"]
+        status_cn = {"BLACKLISTED": "黑名单", "WATCHLIST": "观察名单", "NONE": "正常"}.get(status, status)
+        detail = f"近30天 {comp}单退{ret}单({rate_pct}%) · 仅退款{ro}次 · 名单:{status_cn}" + (" · 有调包记录" if swap else "")
+        if s["triggered"]:
+            if swap or status == "BLACKLISTED":
+                label = "高风险 · 黑名单/调包"
+            elif status == "WATCHLIST" or ro >= 2:
+                label = f"高风险 · 仅退{ro}次/观察"
+            else:
+                label = f"高风险 · 退货{rate_pct}%"
+            return {"level": "high", "label": label, "detail": detail, "return_rate": s["return_rate"], "triggered": True}
+        if s["return_rate"] >= 0.3:
+            return {"level": "mid", "label": f"中风险 · 退货{rate_pct}%", "detail": detail, "return_rate": s["return_rate"], "triggered": False}
+        return {"level": "low", "label": f"低风险 · {rate_pct}%", "detail": detail, "return_rate": s["return_rate"], "triggered": False}
+    if uid == "buyer_004" or order_id == "A1004":
+        return {"level": "high", "label": "高风险 · 退货82%", "detail": "演示高风险买家 · 历史退款率82% · 关联7个账号", "return_rate": 0.82, "triggered": True}
+    return {"level": "low", "label": "低风险", "detail": "普通买家 · 无异常风控记录", "return_rate": 0.05, "triggered": False}
+
+
 def get_db_order(order_id: str, db_path: Path | str | None = None) -> dict[str, Any] | None:
     with connect(db_path) as db:
         row = db.execute("SELECT payload_json,state FROM orders WHERE order_id=?", (order_id,)).fetchone()
@@ -611,6 +641,7 @@ def get_db_order(order_id: str, db_path: Path | str | None = None) -> dict[str, 
     order["buyer_name"] = profile.get("name", "买家")
     order["buyer_phone"] = profile.get("phone", "")
     order["buyer_address"] = profile.get("address", "")
+    order["buyer_risk"] = _buyer_risk_badge(str(order.get("user_id") or ""), str(order.get("order_id") or ""))
     first_item = (order.get("items") or [{}])[0]
     product = PRODUCTS.get(str(first_item.get("product_id")), {})
     order["product_name"] = first_item.get("name") or product.get("name") or "商品"
@@ -707,6 +738,7 @@ def list_orders_for_dashboard(db_path: Path | str | None = None) -> list[dict[st
             "buyer_name": profile.get("name", "买家"),
             "buyer_phone": profile.get("phone", ""),
             "buyer_address": profile.get("address", ""),
+            "buyer_risk": _buyer_risk_badge(str(order.get("user_id") or ""), str(order.get("order_id") or "")),
             "product_name": item.get("name") or product.get("name") or "商品",
             "product_image": product.get("image"),
             "product_category": product.get("category") or item.get("category"),

@@ -260,6 +260,13 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .chip.active { background: var(--accent-soft); border-color: #efd1c3; color: var(--accent); }
 .ds-badge { margin-left: auto; border-radius: 4px; padding: 1px 5px; background: #f1f4f7; color: #7a8794; font-size: 9px; }
 .ds-badge.mock { background: #eef6f1; color: var(--green); }
+.risk-badge { display: inline-flex; align-items: center; border-radius: 4px; padding: 1px 5px; font-size: 9px; font-weight: 600; line-height: 1.4; }
+.risk-badge.high { background: #fdeaea; color: #b83b3b; border: 1px solid #f4c2c2; }
+.risk-badge.mid { background: #fff5e1; color: #9a6312; border: 1px solid #f0d7a3; }
+.risk-badge.low { background: #eef6f1; color: #2c7a4b; border: 1px solid #cde5d6; }
+.buyer-risk-line { margin-top: 6px; padding: 5px 8px; border-radius: 6px; background: #f8f7f4; border: 1px solid var(--line); font-size: 10px; color: var(--muted); line-height: 1.5; }
+.buyer-risk-line.high { background: #fff5f5; border-color: #f3c4c4; color: #8c2d2d; }
+.buyer-risk-line.mid { background: #fffaf0; border-color: #f0d9b4; color: #8a5a14; }
 
 .calc-trace { margin-top: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fbfaf7; padding: 7px 9px; }
 .calc-trace summary { cursor: pointer; color: var(--muted); font-size: 10.5px; }
