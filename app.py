@@ -1929,32 +1929,361 @@ def round_money(value: Any) -> float:
     except (TypeError, ValueError): return 0.0
 
 
-def calc_refund_amount(order: dict[str, Any], refund_item_ids: list[str] | None = None, responsibility: str = "seller") -> dict[str, Any]:
-    """Deterministic refund calculation, including multi-item coupon allocation."""
-    items = order.get("items") or []
-    goods = round_money(order.get("goods_amount") or sum(float(i.get("unit_price", 0)) * int(i.get("quantity", 1) or 1) for i in items))
-    paid = round_money(order.get("paid_amount"))
-    discount = round_money(order.get("discount_amount"))
-    if not refund_item_ids:
-        return {"amount": paid, "refunded_goods": goods, "remaining_goods": 0.0, "discount_allocated": discount, "coupon_recalculated": False, "responsibility": responsibility, "note": "整单退款"}
-    refunded_items = [i for i in items if str(i.get("product_id")) in set(map(str, refund_item_ids))]
-    if not refunded_items:
-        refunded_items = items
-    refunded_goods = round_money(sum(float(i.get("unit_price", 0)) * int(i.get("quantity", 1) or 1) for i in refunded_items))
-    remaining_goods = round_money(max(0.0, goods - refunded_goods))
-    rule = order.get("discount_rule") if isinstance(order.get("discount_rule"), dict) else {}
-    if rule.get("type") == "threshold" and remaining_goods < float(rule.get("threshold", 0)) and discount > 0:
-        # Returning one item invalidates the original threshold coupon; keep the remaining item at full price.
-        amount = round_money(max(0.0, paid - remaining_goods))
-        return {"amount": amount, "refunded_goods": refunded_goods, "remaining_goods": remaining_goods,
-                "discount_allocated": round_money(refunded_goods - amount),
-                "coupon_recalculated": True, "responsibility": responsibility,
-                "note": "部分退货后剩余商品不再满足满减门槛，按剩余商品原价重算，扣回原优惠差额"}
-    discount_share = round_money(discount * (refunded_goods / goods)) if goods else 0.0
-    amount = round_money(max(0.0, refunded_goods - discount_share))
-    return {"amount": amount, "refunded_goods": refunded_goods, "remaining_goods": remaining_goods,
-            "discount_allocated": discount_share, "coupon_recalculated": False, "responsibility": responsibility,
-            "note": "按商品金额比例分摊优惠后计算"}
+def to_cents(value: Any) -> int:
+    """将元金额安全转换为人民币整数分（四舍五入，避免浮点误差）。"""
+    from decimal import Decimal, ROUND_HALF_UP
+    try:
+        return int((Decimal(str(value or 0)) * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except Exception:
+        return 0
+
+
+def _allocate_cents_proportionally(weights: list[int], total_cents: int) -> list[int]:
+    """按权重整数分分摊，余数分配给前若干项，保证分摊之和严格等于 total_cents。"""
+    if not weights or total_cents <= 0:
+        return [0 for _ in weights]
+    total_w = sum(weights)
+    if total_w <= 0:
+        return [0 for _ in weights]
+    exact = [(w * total_cents) // total_w for w in weights]
+    rem = total_cents - sum(exact)
+    order_idx = sorted(range(len(weights)), key=lambda i: (weights[i] * total_cents) % total_w, reverse=True)
+    for i in range(rem):
+        exact[order_idx[i % len(weights)]] += 1
+    return exact
+
+
+def calc_refund_amount(
+    order: dict[str, Any],
+    refund_item_ids: list[str] | None = None,
+    responsibility: str = "seller",
+    *,
+    refund_items: list[dict[str, Any]] | None = None,
+    gift_deduction_cents: int | None = None,
+    shipping_deduction_cents: int | None = None,
+) -> dict[str, Any]:
+    """
+    确定性整数分退款计算工具（对齐 SHOP_RULES.md R-06 算法 A / R-07 赠品与运费扣减 / 第 4.2 节连续退账本对账）。
+    同时兼容旧版浮点元订单（A1001-A1007）与新版淘宝整数分订单（ORD-*）。
+    """
+    raw_items = order.get("items") or []
+    is_cents_schema = ("goods_paid_cents" in order) or any("unit_price_cents" in i for i in raw_items if isinstance(i, dict))
+
+    # 1. 归一化订单行（全整数分）
+    norm_items: list[dict[str, Any]] = []
+    for idx, raw in enumerate(raw_items, start=1):
+        if not isinstance(raw, dict):
+            continue
+        qty = max(1, int(raw.get("quantity", 1) or 1))
+        up_cents = int(raw["unit_price_cents"]) if "unit_price_cents" in raw else to_cents(raw.get("unit_price", 0))
+        gross_cents = int(raw["line_gross_cents"]) if "line_gross_cents" in raw else up_cents * qty
+        item_disc_cents = int(raw.get("item_discount_cents", 0) or 0)
+        alloc_disc_cents = int(raw["allocated_discount_cents"]) if "allocated_discount_cents" in raw else None
+        norm_items.append({
+            "order_item_id": str(raw.get("order_item_id") or raw.get("product_id") or f"ITEM-{idx}"),
+            "product_id": str(raw.get("product_id") or ""),
+            "sku_id": str(raw.get("sku_id") or ""),
+            "category": str(raw.get("after_sales_category_code") or raw.get("category") or ""),
+            "quantity": qty,
+            "unit_price_cents": up_cents,
+            "line_gross_cents": gross_cents,
+            "item_discount_cents": item_disc_cents,
+            "allocated_discount_cents": alloc_disc_cents,
+            "line_paid_cents": int(raw["line_paid_cents"]) if "line_paid_cents" in raw else None,
+            "unit_allocations": raw.get("unit_allocations") if isinstance(raw.get("unit_allocations"), list) else None,
+        })
+
+    p_total_cents = (
+        int(order["goods_gross_cents"])
+        if "goods_gross_cents" in order
+        else (sum(i["line_gross_cents"] for i in norm_items) or to_cents(order.get("goods_amount", 0)))
+    )
+    orig_shipping_cents = (
+        int(order["original_shipping_paid_cents"])
+        if "original_shipping_paid_cents" in order
+        else to_cents(order.get("shipping_fee", 0))
+    )
+    if "goods_paid_cents" in order:
+        s_total_cents = int(order["goods_paid_cents"])
+    else:
+        total_paid_legacy = to_cents(order.get("paid_amount", 0))
+        s_total_cents = max(0, total_paid_legacy - orig_shipping_cents) if total_paid_legacy else max(0, p_total_cents - to_cents(order.get("discount_amount", 0)))
+
+    total_order_discount_cents = max(0, p_total_cents - s_total_cents)
+
+    # 补齐旧格式订单行分摊与逐件 unit_allocations
+    if any(i["allocated_discount_cents"] is None for i in norm_items):
+        direct_sum = sum(i["item_discount_cents"] for i in norm_items)
+        rem_disc = max(0, total_order_discount_cents - direct_sum)
+        allocs = _allocate_cents_proportionally([i["line_gross_cents"] for i in norm_items], rem_disc)
+        for item, ad in zip(norm_items, allocs):
+            if item["allocated_discount_cents"] is None:
+                item["allocated_discount_cents"] = ad
+    for item in norm_items:
+        if item["line_paid_cents"] is None:
+            item["line_paid_cents"] = max(0, item["line_gross_cents"] - item["item_discount_cents"] - int(item["allocated_discount_cents"] or 0))
+        if not item["unit_allocations"] or len(item["unit_allocations"]) != item["quantity"]:
+            qty = item["quantity"]
+            total_line_disc = item["line_gross_cents"] - item["line_paid_cents"]
+            base_d, rem_d = divmod(total_line_disc, qty)
+            item["unit_allocations"] = [
+                {
+                    "unit_index": u_idx + 1,
+                    "unit_gross_cents": item["unit_price_cents"],
+                    "unit_discount_cents": base_d + (1 if u_idx < rem_d else 0),
+                    "unit_paid_cents": item["unit_price_cents"] - (base_d + (1 if u_idx < rem_d else 0)),
+                }
+                for u_idx in range(qty)
+            ]
+
+    # 2. 归一化促销活动列表（支持单档满减 / 阶梯满减 / 跨店+品类叠加券）
+    promotions: list[dict[str, Any]] = []
+    if isinstance(order.get("promotions"), list) and order["promotions"]:
+        for pr in order["promotions"]:
+            if not isinstance(pr, dict):
+                continue
+            tiers = pr.get("tiers") or [{"threshold_cents": int(pr.get("threshold_cents", 0)), "discount_cents": int(pr.get("discount_cents", 0))}]
+            promotions.append({
+                "promotion_id": str(pr.get("promotion_id") or "PROMO"),
+                "promotion_type": str(pr.get("promotion_type") or "FULL_REDUCTION"),
+                "rule_name": str(pr.get("rule_name") or "满减优惠"),
+                "scope": str(pr.get("scope") or "ALL"),
+                "tiers": [{"threshold_cents": int(t["threshold_cents"]), "discount_cents": int(t["discount_cents"])} for t in tiers],
+                "discount_cents": int(pr.get("discount_cents", 0)),
+                "eligible_order_item_ids": [str(x) for x in (pr.get("eligible_order_item_ids") or [i["order_item_id"] for i in norm_items])],
+            })
+    elif isinstance(order.get("discount_rule"), dict) and order["discount_rule"].get("type") == "threshold":
+        rule = order["discount_rule"]
+        d_cents = to_cents(rule.get("amount", order.get("discount_amount", 0)))
+        m_cents = to_cents(rule.get("threshold", 0))
+        if d_cents > 0:
+            promotions.append({
+                "promotion_id": "LEGACY-THRESHOLD",
+                "promotion_type": "FULL_REDUCTION",
+                "rule_name": str(rule.get("label") or f"满{rule.get('threshold', 0)}减{rule.get('amount', 0)}"),
+                "scope": "ALL",
+                "tiers": [{"threshold_cents": m_cents, "discount_cents": d_cents}],
+                "discount_cents": d_cents,
+                "eligible_order_item_ids": [i["order_item_id"] for i in norm_items],
+            })
+
+    # 3. 汇总历史退款账本（连续退款对账）
+    ledger = order.get("refund_ledger") or order.get("existing_refunds") or []
+    prior_ret_qty: dict[str, int] = {}
+    prior_settled_goods_basis_cents = 0
+    prior_gift_deduction_cents = 0
+    prior_shipping_deduction_cents = 0
+    for rec in ledger:
+        if not isinstance(rec, dict):
+            continue
+        status = str(rec.get("refund_status") or rec.get("status") or "").upper()
+        if status not in ("SUCCEEDED", "COMPLETED"):
+            continue
+        iid = str(rec.get("order_item_id") or "")
+        rq = int(rec.get("refunded_quantity") or rec.get("refunded_qty") or 1)
+        if iid:
+            prior_ret_qty[iid] = prior_ret_qty.get(iid, 0) + rq
+        if "settled_goods_basis_cents" in rec:
+            prior_settled_goods_basis_cents += int(rec["settled_goods_basis_cents"])
+        elif "goods_refund_cents" in rec:
+            prior_settled_goods_basis_cents += int(rec["goods_refund_cents"])
+        elif "amount" in rec:
+            prior_settled_goods_basis_cents += to_cents(rec["amount"])
+        prior_gift_deduction_cents += int(rec.get("gift_deduction_cents", 0) or 0)
+        prior_shipping_deduction_cents += int(rec.get("shipping_deduction_cents", 0) or 0)
+
+    # 4. 定位本次申请退回的商品行与数量
+    curr_ret_qty: dict[str, int] = {i["order_item_id"]: 0 for i in norm_items}
+    if refund_items:
+        for req in refund_items:
+            if not isinstance(req, dict):
+                continue
+            key_oid = str(req.get("order_item_id") or "")
+            key_pid = str(req.get("product_id") or "")
+            key_sku = str(req.get("sku_id") or "")
+            req_q = max(1, int(req.get("quantity", 1) or 1))
+            for item in norm_items:
+                if (key_oid and item["order_item_id"] == key_oid) or (key_pid and item["product_id"] == key_pid) or (key_sku and item["sku_id"] == key_sku):
+                    rem_q = max(0, item["quantity"] - prior_ret_qty.get(item["order_item_id"], 0) - curr_ret_qty[item["order_item_id"]])
+                    curr_ret_qty[item["order_item_id"]] += min(req_q, rem_q)
+                    break
+    elif refund_item_ids:
+        targets = set(map(str, refund_item_ids))
+        matched_any = False
+        for item in norm_items:
+            if item["order_item_id"] in targets or item["product_id"] in targets or item["sku_id"] in targets:
+                rem_q = max(0, item["quantity"] - prior_ret_qty.get(item["order_item_id"], 0))
+                curr_ret_qty[item["order_item_id"]] = rem_q
+                matched_any = True
+        if not matched_any:
+            for item in norm_items:
+                curr_ret_qty[item["order_item_id"]] = max(0, item["quantity"] - prior_ret_qty.get(item["order_item_id"], 0))
+    else:
+        for item in norm_items:
+            curr_ret_qty[item["order_item_id"]] = max(0, item["quantity"] - prior_ret_qty.get(item["order_item_id"], 0))
+
+    # 5. 计算原价与固定分摊实付口径
+    p_curr_ret_cents = 0
+    p_cum_ret_cents = 0
+    p_keep_cents = 0
+    cum_allocated_paid_cents = 0
+    kept_direct_discount_cents = 0
+    keep_gross_by_item: dict[str, int] = {}
+
+    for item in norm_items:
+        iid = item["order_item_id"]
+        pq = min(item["quantity"], prior_ret_qty.get(iid, 0))
+        cq = min(item["quantity"] - pq, curr_ret_qty.get(iid, 0))
+        kq = max(0, item["quantity"] - pq - cq)
+        units = item["unit_allocations"]
+        p_curr_ret_cents += sum(u["unit_gross_cents"] for u in units[pq:pq + cq])
+        p_cum_ret_cents += sum(u["unit_gross_cents"] for u in units[:pq + cq])
+        keep_g = sum(u["unit_gross_cents"] for u in units[pq + cq:])
+        p_keep_cents += keep_g
+        keep_gross_by_item[iid] = keep_g
+        cum_allocated_paid_cents += sum(u["unit_paid_cents"] for u in units[:pq + cq])
+        if item["item_discount_cents"] > 0 and item["quantity"] > 0:
+            kept_direct_discount_cents += (item["item_discount_cents"] * kq) // item["quantity"]
+
+    # 6. 算法 A 满减重算与责任区分（商家质量责任不惩罚扣回满减！）
+    coupon_recalculated = False
+    promo_evaluations: list[dict[str, Any]] = []
+    total_new_promo_discount_cents = 0
+    total_clawback_cents = 0
+    pricing_branch = "FULL_REFUND"
+
+    if p_keep_cents == 0:
+        cum_goods_refund_cents = s_total_cents
+        pricing_branch = "FULL_ORDER_REFUND"
+        note = "整单（或剩余全部商品）退款，按商品实付总额核算"
+    elif responsibility == "seller":
+        cum_goods_refund_cents = cum_allocated_paid_cents
+        pricing_branch = "SELLER_FAULT_FIXED_ALLOCATION"
+        note = "核实为商家质量/履约责任，不惩罚扣回满减优惠，按下单固定分摊实付退款"
+    else:
+        for pr in promotions:
+            elig_ids = set(pr["eligible_order_item_ids"])
+            keep_scoped_gross = sum(keep_gross_by_item.get(iid, 0) for iid in elig_ids)
+            qualified_discounts = [t["discount_cents"] for t in pr["tiers"] if keep_scoped_gross >= t["threshold_cents"]]
+            new_disc = max(qualified_discounts) if qualified_discounts else 0
+            clawback = max(0, pr["discount_cents"] - new_disc)
+            total_new_promo_discount_cents += new_disc
+            total_clawback_cents += clawback
+            promo_evaluations.append({
+                "promotion_id": pr["promotion_id"],
+                "rule_name": pr["rule_name"],
+                "scope": pr["scope"],
+                "keep_scoped_gross_cents": keep_scoped_gross,
+                "original_discount_cents": pr["discount_cents"],
+                "new_discount_cents": new_disc,
+                "clawback_cents": clawback,
+            })
+
+        if total_clawback_cents > 0:
+            coupon_recalculated = True
+            kept_payable_cents = max(0, p_keep_cents - kept_direct_discount_cents - total_new_promo_discount_cents)
+            cum_goods_refund_cents = s_total_cents - kept_payable_cents
+            pricing_branch = "BUYER_THRESHOLD_REPRICE"
+            if total_new_promo_discount_cents > 0:
+                note = f"个人部分退货触发阶梯满减降档（保留优惠 ¥{total_new_promo_discount_cents / 100:.2f}，追回差额 ¥{total_clawback_cents / 100:.2f}）"
+            else:
+                note = f"个人部分退货后剩余商品不再满足满减门槛，按算法 A 重算并追回优惠 ¥{total_clawback_cents / 100:.2f}"
+        else:
+            cum_goods_refund_cents = cum_allocated_paid_cents
+            pricing_branch = "BUYER_THRESHOLD_STILL_MET_ALLOCATION"
+            note = "部分退货后剩余商品仍满足全部优惠门槛，按下单固定分摊实付计算"
+
+    # 7. 连续退款差额与负差额转人工检测（第 4.2 节）
+    raw_diff_cents = cum_goods_refund_cents - prior_settled_goods_basis_cents
+    negative_diff_detected = raw_diff_cents < 0
+    requires_human_review = negative_diff_detected
+    remaining_goods_refundable_cents = max(0, s_total_cents - prior_settled_goods_basis_cents)
+    settled_goods_basis_this_turn = 0 if negative_diff_detected else min(raw_diff_cents, remaining_goods_refundable_cents)
+
+    # 8. R-07 赠品未退扣款与附条件包邮失效运费扣款（仅个人原因部分退货适用）
+    if gift_deduction_cents is not None:
+        eff_gift_ded = max(0, int(gift_deduction_cents))
+    elif responsibility == "buyer" and not negative_diff_detected:
+        unreturned_gift_val = sum(
+            int(g.get("disclosed_value_cents", 0) or 0)
+            for g in (order.get("gift_items") or [])
+            if isinstance(g, dict) and str(g.get("gift_return_status", "")).upper() == "NOT_RETURNED"
+        )
+        eff_gift_ded = max(0, unreturned_gift_val - prior_gift_deduction_cents)
+    else:
+        eff_gift_ded = 0
+
+    if shipping_deduction_cents is not None:
+        eff_ship_ded = max(0, int(shipping_deduction_cents))
+    elif responsibility == "buyer" and p_keep_cents > 0 and not negative_diff_detected:
+        ship_terms = order.get("shipping_terms_snapshot") if isinstance(order.get("shipping_terms_snapshot"), dict) else {}
+        if (
+            ship_terms.get("free_shipping_type") == "CONDITIONAL_FREE_SHIPPING"
+            and ship_terms.get("shipping_benefit_status") == "APPLIED"
+        ):
+            kept_goods_after_promo = max(0, p_keep_cents - kept_direct_discount_cents - total_new_promo_discount_cents)
+            if kept_goods_after_promo < int(ship_terms.get("threshold_cents", 0) or 0):
+                base_fee = int(ship_terms.get("base_outbound_fee_cents", 0) or 0)
+                eff_ship_ded = max(0, base_fee - orig_shipping_cents - prior_shipping_deduction_cents)
+            else:
+                eff_ship_ded = 0
+        else:
+            eff_ship_ded = 0
+    else:
+        eff_ship_ded = 0
+
+    net_goods_refund_cents = max(0, settled_goods_basis_this_turn - eff_gift_ded - eff_ship_ded)
+
+    # 原配送运费返还：未发货整单取消 或 商家全责全退
+    is_unshipped = (
+        order.get("shipment_status") in ("not_shipped", "unshipped")
+        or order.get("trade_status") == "WAIT_SELLER_SEND_GOODS"
+    )
+    orig_shipping_refund_cents = orig_shipping_cents if (p_keep_cents == 0 and (is_unshipped or responsibility == "seller")) else 0
+    estimated_cash_total_cents = net_goods_refund_cents + orig_shipping_refund_cents
+
+    if negative_diff_detected:
+        note = f"连续部分退货触发满减重算负差额（原始差额 {raw_diff_cents / 100:.2f} 元），留痕并转人工复核"
+
+    calc_trace = {
+        "status": "NEEDS_HUMAN_REVIEW" if requires_human_review else "OK",
+        "pricing_mode": "THRESHOLD_REPRICE",
+        "branch": pricing_branch,
+        "responsibility": responsibility,
+        "currency": "CNY",
+        "P_total_cents": p_total_cents,
+        "P_ret_cents": p_curr_ret_cents,
+        "P_cum_ret_cents": p_cum_ret_cents,
+        "P_keep_cents": p_keep_cents,
+        "D_cents": total_order_discount_cents,
+        "S_total_cents": s_total_cents,
+        "prior_settled_goods_basis_cents": prior_settled_goods_basis_cents,
+        "cumulative_goods_refund_cents": cum_goods_refund_cents,
+        "raw_diff_cents": raw_diff_cents,
+        "settled_goods_basis_cents": settled_goods_basis_this_turn,
+        "gift_deduction_cents": eff_gift_ded,
+        "shipping_deduction_cents": eff_ship_ded,
+        "net_goods_refund_cents": net_goods_refund_cents,
+        "original_shipping_refund_cents": orig_shipping_refund_cents,
+        "estimated_cash_total_cents": estimated_cash_total_cents,
+        "promotions": promo_evaluations,
+        "negative_diff_detected": negative_diff_detected,
+        "requires_human_review": requires_human_review,
+    }
+
+    amount_yuan = round(estimated_cash_total_cents / 100.0, 2)
+    return {
+        "amount": amount_yuan,
+        "amount_cents": estimated_cash_total_cents,
+        "refunded_goods": round(p_curr_ret_cents / 100.0, 2),
+        "remaining_goods": round(p_keep_cents / 100.0, 2),
+        "discount_allocated": round(max(0, p_curr_ret_cents - settled_goods_basis_this_turn) / 100.0, 2),
+        "coupon_recalculated": coupon_recalculated,
+        "responsibility": responsibility,
+        "requires_human_review": requires_human_review,
+        "note": note,
+        "calc_trace": calc_trace,
+    }
 
 
 def infer_refund_item_ids(order: dict[str, Any], text: str) -> list[str]:
@@ -2265,8 +2594,9 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
     elif order.get("after_sales_state") not in (None, "none", "awaiting_information", "awaiting_evidence"):
         decision.update(order_id=order_id, disposition="existing_case", ticket_status="existing", summary=f"该订单当前售后状态为“{order.get('after_sales_state')}”，请勿重复提交；可让人工查看已有记录。", rules=["R-DUPLICATE-STATE"])
     elif order.get("payment_status") == "paid" and order.get("shipment_status") in ("not_shipped", "unshipped") and intent in ("refund", "quality_issue", "no_reason"):
-        amount = round_money(order.get("paid_amount"))
-        decision.update(order_id=order_id, disposition="refund_only", amount=amount, ticket_status="simulated_approved", rules=["R02"], summary=f"订单已付款但未发货，符合演示规则 R02。可申请全额仅退款 ¥{amount:.2f}（含已付运费）。")
+        calc = calc_refund_amount(order, None, responsibility="buyer")
+        amount = calc["amount"]
+        decision.update(order_id=order_id, disposition="refund_only", amount=amount, amount_breakdown=calc, ticket_status="simulated_approved", rules=["R02"], summary=f"订单已付款但未发货，符合演示规则 R02。可申请全额仅退款 ¥{amount:.2f}（含已付运费）。")
     elif order.get("shipment_status") == "shipped" and intent in ("refund", "no_reason", "quality_issue"):
         decision.update(order_id=order_id, disposition="need_more_info", ticket_status="awaiting_information", rules=["R03"], summary="订单已发货但尚未签收，建议先拒收或联系物流拦截；如已签收，请说明商品状态后再走无理由或质量问题。", reply_text_hint="这笔订单已经发出但还没签收，建议您先拒收或联系快递拦截；如果已经签收，请告诉我商品当前状态，我再帮您选择无理由退货或质量问题处理。")
     elif consistency.get("status") in ("conflict", "uncertain"):
@@ -2340,7 +2670,10 @@ def decide_after_sales(case: dict[str, Any], db_path: Path | str | None = None, 
             tool_record(trace, "calc_refund_amount", calc)
             amount = calc["amount"]
             rules = ["R05"] + (["R12"] if calc.get("coupon_recalculated") else [])
-            decision.update(order_id=order_id, disposition="return_refund", ticket_status="pending_return", amount=amount, rules=rules, amount_breakdown=calc, summary=f"符合演示七天无理由条件，建议退货退款 ¥{amount:.2f}" + ("（已按满减门槛重算优惠分摊）" if calc.get("coupon_recalculated") else "") + "；退回运费由买家承担，实际以平台/商家政策为准。")
+            if calc.get("requires_human_review"):
+                decision.update(order_id=order_id, disposition="human_review", ticket_status="manual_review", amount=amount, rules=rules + ["R09"], amount_breakdown=calc, summary=calc.get("note") or "连续部分退货出现优惠重算负差额，已转人工复核。")
+            else:
+                decision.update(order_id=order_id, disposition="return_refund", ticket_status="pending_return", amount=amount, rules=rules, amount_breakdown=calc, summary=f"符合演示七天无理由条件，建议退货退款 ¥{amount:.2f}" + ("（已按满减门槛重算优惠分摊）" if calc.get("coupon_recalculated") else "") + "；退回运费由买家承担，实际以平台/商家政策为准。")
     else:
         decision.update(order_id=order_id, disposition="need_more_info", ticket_status="awaiting_information", rules=["EX-INTENT"], summary="暂时无法确定售后诉求，请补充具体问题和希望的处理方式。")
 

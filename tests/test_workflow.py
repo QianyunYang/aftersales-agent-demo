@@ -405,6 +405,121 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertIn("image_phone:181****3002", result["decision"]["spam_guard"]["masked_contacts"])
         self.assertIn("谢绝商业推广", result["reply"]["text"])
 
+    def test_calc_refund_algorithm_a_buyer_vs_seller_and_gift(self):
+        # 对齐 SHOP_RULES.md 第4.1节 & 第6节验收样例3：16000数码 + 5000零食，满20000减3000，实付18000，赠品500分
+        order = {
+            "order_id": "ORD-406",
+            "goods_gross_cents": 21000,
+            "goods_paid_cents": 18000,
+            "original_shipping_paid_cents": 0,
+            "items": [
+                {"order_item_id": "ORD-406-1", "product_id": "PROD-EL-302", "quantity": 1, "unit_price_cents": 16000, "line_gross_cents": 16000, "allocated_discount_cents": 2286, "line_paid_cents": 13714},
+                {"order_item_id": "ORD-406-2", "product_id": "PROD-SN-401", "quantity": 1, "unit_price_cents": 5000, "line_gross_cents": 5000, "allocated_discount_cents": 714, "line_paid_cents": 4286},
+            ],
+            "promotions": [
+                {"promotion_id": "PROMO-200-30", "promotion_type": "FULL_REDUCTION", "rule_name": "满200减30", "scope": "ALL", "tiers": [{"threshold_cents": 20000, "discount_cents": 3000}], "discount_cents": 3000, "eligible_order_item_ids": ["ORD-406-1", "ORD-406-2"]}
+            ],
+            "gift_items": [{"gift_id": "G1", "disclosed_value_cents": 500, "gift_return_status": "NOT_RETURNED"}],
+        }
+        # 1) 个人退零食（无赠品扣款传0）：应退 2000 分 = 20.00 元
+        buyer_no_gift = app.calc_refund_amount(order, ["ORD-406-2"], responsibility="buyer", gift_deduction_cents=0)
+        self.assertEqual(buyer_no_gift["amount_cents"], 2000)
+        self.assertEqual(buyer_no_gift["amount"], 20.0)
+        self.assertTrue(buyer_no_gift["coupon_recalculated"])
+        # 2) 个人退零食（未退500分赠品）：净退 1500 分 = 15.00 元，历史计价基数仍为 2000 分
+        buyer_with_gift = app.calc_refund_amount(order, ["ORD-406-2"], responsibility="buyer")
+        self.assertEqual(buyer_with_gift["amount_cents"], 1500)
+        self.assertEqual(buyer_with_gift["calc_trace"]["settled_goods_basis_cents"], 2000)
+        self.assertEqual(buyer_with_gift["calc_trace"]["gift_deduction_cents"], 500)
+        # 3) 商家质量责任退零食：不惩罚扣回满减，按固定分摊退 4286 分 = 42.86 元
+        seller_fault = app.calc_refund_amount(order, ["ORD-406-2"], responsibility="seller")
+        self.assertEqual(seller_fault["amount_cents"], 4286)
+        self.assertEqual(seller_fault["amount"], 42.86)
+        self.assertFalse(seller_fault["coupon_recalculated"])
+
+    def test_calc_refund_tiered_downgrade_stacked_coupons_and_qty_split(self):
+        # 1) 阶梯降档：22900 + 12900 = 35800，满20000减3000/满30000减5000，实付30800；退12900剩22900降3000档 -> 退10900分
+        ord_tier = {
+            "goods_gross_cents": 35800, "goods_paid_cents": 30800, "original_shipping_paid_cents": 0,
+            "items": [
+                {"order_item_id": "T-1", "quantity": 1, "unit_price_cents": 22900, "line_gross_cents": 22900, "allocated_discount_cents": 3198, "line_paid_cents": 19702},
+                {"order_item_id": "T-2", "quantity": 1, "unit_price_cents": 12900, "line_gross_cents": 12900, "allocated_discount_cents": 1802, "line_paid_cents": 11098},
+            ],
+            "promotions": [
+                {"promotion_id": "TIER", "tiers": [{"threshold_cents": 20000, "discount_cents": 3000}, {"threshold_cents": 30000, "discount_cents": 5000}], "discount_cents": 5000, "eligible_order_item_ids": ["T-1", "T-2"]}
+            ],
+        }
+        res_tier = app.calc_refund_amount(ord_tier, ["T-2"], responsibility="buyer")
+        self.assertEqual(res_tier["amount_cents"], 10900)
+        self.assertTrue(res_tier["coupon_recalculated"])
+
+        # 2) 跨店满300减50 + 数码品类券满200减20 叠加：22900 + 12900 + 7900 = 43700，实付36700
+        ord_stack = {
+            "goods_gross_cents": 43700, "goods_paid_cents": 36700, "original_shipping_paid_cents": 0,
+            "items": [
+                {"order_item_id": "S-1", "quantity": 1, "unit_price_cents": 22900, "line_gross_cents": 22900, "allocated_discount_cents": 4620, "line_paid_cents": 18280},
+                {"order_item_id": "S-2", "quantity": 1, "unit_price_cents": 12900, "line_gross_cents": 12900, "allocated_discount_cents": 1476, "line_paid_cents": 11424},
+                {"order_item_id": "S-3", "quantity": 1, "unit_price_cents": 7900, "line_gross_cents": 7900, "allocated_discount_cents": 904, "line_paid_cents": 6996},
+            ],
+            "promotions": [
+                {"promotion_id": "P-ALL", "tiers": [{"threshold_cents": 30000, "discount_cents": 5000}], "discount_cents": 5000, "eligible_order_item_ids": ["S-1", "S-2", "S-3"]},
+                {"promotion_id": "P-C03", "tiers": [{"threshold_cents": 20000, "discount_cents": 2000}], "discount_cents": 2000, "eligible_order_item_ids": ["S-1"]},
+            ],
+        }
+        # 退内裤7900：两券均未破，不分摊数码券 -> 6996分
+        self.assertEqual(app.calc_refund_amount(ord_stack, ["S-3"], responsibility="buyer")["amount_cents"], 6996)
+        # 退耳机22900：两券均击穿 -> 36700 - 20800 = 15900分
+        self.assertEqual(app.calc_refund_amount(ord_stack, ["S-1"], responsibility="buyer")["amount_cents"], 15900)
+
+        # 3) 同款 qty=2 拆件退：12900×1 + 7900×2 = 28700，满20000减3000，实付25700
+        ord_qty = {
+            "goods_gross_cents": 28700, "goods_paid_cents": 25700, "original_shipping_paid_cents": 0,
+            "items": [
+                {"order_item_id": "Q-1", "quantity": 1, "unit_price_cents": 12900, "line_gross_cents": 12900, "allocated_discount_cents": 1348, "line_paid_cents": 11552},
+                {"order_item_id": "Q-2", "quantity": 2, "unit_price_cents": 7900, "line_gross_cents": 15800, "allocated_discount_cents": 1652, "line_paid_cents": 14148},
+            ],
+            "promotions": [
+                {"promotion_id": "P-200", "tiers": [{"threshold_cents": 20000, "discount_cents": 3000}], "discount_cents": 3000, "eligible_order_item_ids": ["Q-1", "Q-2"]}
+            ],
+        }
+        # 仅退1盒(剩20800>=20000) -> 7074分；退2盒(剩12900<20000) -> 12800分
+        self.assertEqual(app.calc_refund_amount(ord_qty, responsibility="buyer", refund_items=[{"order_item_id": "Q-2", "quantity": 1}])["amount_cents"], 7074)
+        self.assertEqual(app.calc_refund_amount(ord_qty, responsibility="buyer", refund_items=[{"order_item_id": "Q-2", "quantity": 2}])["amount_cents"], 12800)
+
+    def test_calc_refund_shipping_deduction_and_consecutive_negative_diff(self):
+        # 1) 失包邮扣款：6900(4400+2500)满4900包邮，基础运费600，退2500剩4400<4900 -> 净退1900分
+        ord_ship = {
+            "goods_gross_cents": 6900, "goods_paid_cents": 6900, "original_shipping_paid_cents": 0,
+            "shipping_terms_snapshot": {"free_shipping_type": "CONDITIONAL_FREE_SHIPPING", "threshold_cents": 4900, "base_outbound_fee_cents": 600, "shipping_benefit_status": "APPLIED"},
+            "items": [
+                {"order_item_id": "SH-1", "quantity": 1, "unit_price_cents": 4400, "line_gross_cents": 4400, "allocated_discount_cents": 0, "line_paid_cents": 4400},
+                {"order_item_id": "SH-2", "quantity": 1, "unit_price_cents": 2500, "line_gross_cents": 2500, "allocated_discount_cents": 0, "line_paid_cents": 2500},
+            ],
+        }
+        res_ship = app.calc_refund_amount(ord_ship, ["SH-2"], responsibility="buyer")
+        self.assertEqual(res_ship["amount_cents"], 1900)
+        self.assertEqual(res_ship["calc_trace"]["shipping_deduction_cents"], 600)
+
+        # 2) 连续退负差额（第4.2节）：24000满20000减3000实付21000，已按分摊退3000(基数2625)，再退1100剩19900 -> 差额 -1525分转人工
+        ord_neg = {
+            "goods_gross_cents": 24000, "goods_paid_cents": 21000, "original_shipping_paid_cents": 0,
+            "items": [
+                {"order_item_id": "N-1", "quantity": 1, "unit_price_cents": 19900, "line_gross_cents": 19900, "allocated_discount_cents": 2488, "line_paid_cents": 17412},
+                {"order_item_id": "N-2", "quantity": 1, "unit_price_cents": 3000, "line_gross_cents": 3000, "allocated_discount_cents": 375, "line_paid_cents": 2625},
+                {"order_item_id": "N-3", "quantity": 1, "unit_price_cents": 1100, "line_gross_cents": 1100, "allocated_discount_cents": 137, "line_paid_cents": 963},
+            ],
+            "promotions": [
+                {"promotion_id": "P-200", "tiers": [{"threshold_cents": 20000, "discount_cents": 3000}], "discount_cents": 3000, "eligible_order_item_ids": ["N-1", "N-2", "N-3"]}
+            ],
+            "refund_ledger": [
+                {"refund_id": "RF-1", "order_item_id": "N-2", "refunded_quantity": 1, "settled_goods_basis_cents": 2625, "refund_status": "SUCCEEDED"}
+            ],
+        }
+        res_neg = app.calc_refund_amount(ord_neg, ["N-3"], responsibility="buyer")
+        self.assertTrue(res_neg["requires_human_review"])
+        self.assertEqual(res_neg["calc_trace"]["raw_diff_cents"], -1525)
+        self.assertEqual(res_neg["amount_cents"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
