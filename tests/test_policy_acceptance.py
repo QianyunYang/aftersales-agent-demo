@@ -128,8 +128,8 @@ class PolicyAcceptanceTests(unittest.TestCase):
         t1 = self.run_case("ORD-501", "七天无理由退款")
         self.assertEqual(t1["decision"]["disposition"], "not_eligible")
         self.assertEqual(app.get_db_order("ORD-501", self.db)["after_sales_state"], "closed_no_refund")
-        # Turn 2: buyer switches to quality issue ("充不进电") without evidence yet -> must NOT be blocked by closed_no_refund
-        t2 = self.run_case("ORD-501", "充不进电")
+        # Turn 2: buyer switches to colloquial quality issue ("买了没半个月，充不进去电") with Turn 1 in history
+        t2 = self.run_case("ORD-501", "买了没半个月，充不进去电")
         self.assertEqual(t2["decision"]["disposition"], "need_evidence")
         self.assertIn("R-05", t2["decision"]["policy_refs"])
         # Turn 3: buyer uploads evidence -> automatically switches to warranty exchange even without saying "换新"
