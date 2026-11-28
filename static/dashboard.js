@@ -97,7 +97,7 @@ function renderOrderList() {
           <span class="oid">${esc(order.order_id)}</span>
           <span class="amount">¥${Number(order.paid_amount || 0).toFixed(2)}</span>
         </div>
-        <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}</div>
+        <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}${order.item_count > 1 ? ` <span class="ds-badge">共${order.item_count}件凑单</span>` : ''}</div>
         <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${riskBadgeHtml(order.buyer_risk)}</div>
         <div class="meta">
           <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
@@ -269,15 +269,38 @@ function renderChat(state) {
   }
   if (state.order) {
     const order = state.order;
+    const orderItems = order.items || [];
+    const rawGifts = (order._policy && order._policy.gift_items) || order.gift_items || [];
+    const bundleHtml = orderItems.length > 1 ? `
+      <div class="bundle-items">
+        ${orderItems.map((it) => {
+          const nm = it.name || it.title_snapshot || it.product_id || '商品';
+          const shortName = nm.length > 16 ? nm.slice(0, 16) + '…' : nm;
+          const subId = it.order_item_id || it.product_id || '';
+          return `<span class="bundle-item-chip">${esc(shortName)} ×${esc(it.quantity || 1)} (¥${Number(it.unit_price || 0).toFixed(2)}) <button type="button" class="sub-refund-btn" data-oid="${esc(order.order_id)}" data-item-name="${esc(nm)}" data-item-id="${esc(subId)}">只退这件</button></span>`;
+        }).join('')}
+        ${rawGifts.map((g) => `<span class="bundle-gift-chip">赠品：${esc(g.title || '随单赠品')} ¥${Number((g.disclosed_value_cents || 0) / 100).toFixed(2)}（${String(g.gift_return_status || '').toUpperCase() === 'RETURNED' ? '已退' : '未退'}）</span>`).join('')}
+      </div>` : '';
     orderDetail.classList.remove('hidden');
     orderDetail.innerHTML = `
       ${order.product_image ? `<img src="${esc(order.product_image)}" alt="${esc(order.product_name || '商品')}">` : ''}
       <div class="detail-main">
-        <strong>${esc(order.product_name || '商品')} × ${esc((order.items && order.items[0] && order.items[0].quantity) || 1)} · ¥${Number(order.paid_amount || 0).toFixed(2)}</strong>
+        <strong>${esc(order.product_name || '商品')}${orderItems.length > 1 ? ` 等 ${orderItems.length} 件凑单` : ` × ${esc((orderItems[0] && orderItems[0].quantity) || 1)}`} · 实付 ¥${Number(order.paid_amount || 0).toFixed(2)}</strong>
         <div>买家：${esc(order.buyer_name || '')} · ${esc(order.buyer_address || '')}</div>
         <div>付款：${order.payment_status === 'paid' ? '已付款' : esc(order.payment_status || '未付款')}${order.paid_at ? ' · ' + esc(order.paid_at.replace('T', ' ').slice(0, 16)) : ''} · 下单 ${esc((order.created_at || '').replace('T',' ').slice(0,16))}</div>
         <div class="detail-tags"><span class="order-state">${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span><span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>${riskBadgeHtml(order.buyer_risk)}</div>
+        ${bundleHtml}
       </div>`;
+    orderDetail.querySelectorAll('.sub-refund-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const oid = btn.dataset.oid || '';
+        const itemName = btn.dataset.itemName || '';
+        const itemId = btn.dataset.itemId || '';
+        const input = $('#messageInput');
+        input.value = `订单${oid}我只退${itemName}（${itemId}），其余商品保留，商品完好，申请七天无理由退货。`;
+        input.focus();
+      });
+    });
   } else {
     orderDetail.classList.add('hidden');
   }

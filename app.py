@@ -2347,6 +2347,9 @@ def _calc_policy_refund(order: dict[str, Any], refund_item_ids: list[str] | None
     branch = "buyer_allocation" if responsibility != "seller" else "seller_allocation"
     if responsibility == "seller":
         goods_refund = refunded_allocated_paid
+    elif remaining_gross == 0 and prior_basis == 0:
+        branch = "full_order_refund"
+        goods_refund = total_paid
     elif still_qualified:
         goods_refund = refunded_allocated_paid
     else:
@@ -2395,6 +2398,7 @@ def _calc_policy_refund(order: dict[str, Any], refund_item_ids: list[str] | None
         "note": {
             "seller_allocation": "商家责任：按订单行原分摊退",
             "buyer_allocation": "退后仍达门槛：按订单行固定分摊退",
+            "full_order_refund": "整单全额退回：按整单商品实付核算",
             "threshold_reprice": "个人部分退货导致门槛失效/降档：按算法 A 重算累计应退，再扣除已结算基数",
         }.get(branch, branch),
     }
