@@ -1,0 +1,161 @@
+[
+  {
+    "buyer_id": "B001",
+    "nickname": "小满不熬夜",
+    "phone_masked": "138****4521",
+    "registered_at": "2024-07-21T10:00:00+08:00",
+    "member_tier": "VIP3",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B001",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 15,
+      "returned_orders_count": 1,
+      "valid_refund_only_cases_count": 0,
+      "seller_fault_case_count": 1,
+      "promo_arbitrage_count_30d": 0,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "NONE",
+      "risk_flag_refs": [],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B002",
+    "nickname": "子墨_SZ",
+    "phone_masked": "139****8812",
+    "registered_at": "2025-11-12T10:00:00+08:00",
+    "member_tier": "L2",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B002",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 16,
+      "returned_orders_count": 3,
+      "valid_refund_only_cases_count": 0,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 0,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "NONE",
+      "risk_flag_refs": [],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B003",
+    "nickname": "初见2026",
+    "phone_masked": "150****3309",
+    "registered_at": "2026-11-16T10:00:00+08:00",
+    "member_tier": "L1",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B003",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 2,
+      "returned_orders_count": 0,
+      "valid_refund_only_cases_count": 0,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 0,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "NONE",
+      "risk_flag_refs": [],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B004",
+    "nickname": "阿远今天吃啥",
+    "phone_masked": "186****7740",
+    "registered_at": "2026-04-30T10:00:00+08:00",
+    "member_tier": "L2",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B004",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 5,
+      "returned_orders_count": 3,
+      "valid_refund_only_cases_count": 1,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 1,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "NONE",
+      "risk_flag_refs": [],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B005",
+    "nickname": "嘉豪的日常",
+    "phone_masked": "135****9026",
+    "registered_at": "2025-10-14T10:00:00+08:00",
+    "member_tier": "L2",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B005",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 6,
+      "returned_orders_count": 2,
+      "valid_refund_only_cases_count": 2,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 3,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "WATCHLIST",
+      "risk_flag_refs": [
+        "RFG-2026-1102"
+      ],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B006",
+    "nickname": "老李爱钓鱼",
+    "phone_masked": "177****6153",
+    "registered_at": "2026-10-14T10:00:00+08:00",
+    "member_tier": "L1",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B006",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 5,
+      "returned_orders_count": 4,
+      "valid_refund_only_cases_count": 3,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 0,
+      "verified_item_swap_flag": true,
+      "risk_list_status": "BLACKLISTED",
+      "risk_flag_refs": [
+        "RFG-2026-1088",
+        "RFG-2026-1119"
+      ],
+      "history_read_status": "FOUND"
+    }
+  },
+  {
+    "buyer_id": "B007",
+    "nickname": "晴天小猪",
+    "phone_masked": "137****2291",
+    "registered_at": "2025-08-05T10:00:00+08:00",
+    "member_tier": "L2",
+    "real_name_verified": true,
+    "history": {
+      "buyer_id": "B007",
+      "as_of": "2026-11-28T10:00:00+08:00",
+      "window_start_at": "2026-10-29T10:00:00+08:00",
+      "completed_orders_count": 5,
+      "returned_orders_count": 2,
+      "valid_refund_only_cases_count": 1,
+      "seller_fault_case_count": 0,
+      "promo_arbitrage_count_30d": 0,
+      "verified_item_swap_flag": false,
+      "risk_list_status": "NONE",
+      "risk_flag_refs": [],
+      "history_read_status": "FOUND"
+    }
+  }
+]

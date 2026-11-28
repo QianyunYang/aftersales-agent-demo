@@ -1,0 +1,270 @@
+[
+  {
+    "product_id": "PROD-UW-101",
+    "sku_id": "SKU-UW-001",
+    "title": "云感纯棉无痕内衣套装（女士）",
+    "sku_spec": "奶白色 / M码",
+    "sale_unit": "套",
+    "platform_category_id": "50008881",
+    "platform_category_path": "女士内衣/文胸套装",
+    "after_sales_category_code": "C06",
+    "brand": "棉语轻奢",
+    "currency": "CNY",
+    "unit_price_cents": 12900,
+    "cost_price_cents": 4800,
+    "estimated_return_shipping_cents": 1000,
+    "stock_qty": 186,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": true,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON",
+        "QUALITY_15D"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 15
+  },
+  {
+    "product_id": "PROD-UW-102",
+    "sku_id": "SKU-UW-002",
+    "title": "80支莫代尔男士平角内裤（3条礼盒装）",
+    "sku_spec": "黑灰藏青 / L码",
+    "sale_unit": "盒",
+    "platform_category_id": "50008882",
+    "platform_category_path": "男士内衣/平角裤",
+    "after_sales_category_code": "C06",
+    "brand": "棉语轻奢",
+    "currency": "CNY",
+    "unit_price_cents": 7900,
+    "cost_price_cents": 2600,
+    "estimated_return_shipping_cents": 800,
+    "stock_qty": 320,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": true,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON",
+        "QUALITY_15D"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 15
+  },
+  {
+    "product_id": "PROD-FR-201",
+    "sku_id": "SKU-FR-001",
+    "title": "智利进口车厘子 JJ级 2kg 冷链礼盒",
+    "sku_spec": "JJ级 28-30mm / 2kg装",
+    "sale_unit": "盒",
+    "platform_category_id": "50016349",
+    "platform_category_path": "生鲜/新鲜水果/车厘子",
+    "after_sales_category_code": "C08",
+    "brand": "鲜果直达",
+    "currency": "CNY",
+    "unit_price_cents": 16800,
+    "cost_price_cents": 10200,
+    "estimated_return_shipping_cents": 3500,
+    "stock_qty": 45,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": true,
+      "requires_factory_seal": false,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "BAD_FRUIT_COMPENSATION_48H"
+      ],
+      "shipping_benefit": "NONE"
+    },
+    "warranty_days": 0
+  },
+  {
+    "product_id": "PROD-FR-202",
+    "sku_id": "SKU-FR-002",
+    "title": "丹东九九红颜草莓 1kg 顺丰空运礼盒",
+    "sku_spec": "大果 25-35g / 1kg装",
+    "sale_unit": "盒",
+    "platform_category_id": "50016350",
+    "platform_category_path": "生鲜/新鲜水果/草莓",
+    "after_sales_category_code": "C08",
+    "brand": "鲜果直达",
+    "currency": "CNY",
+    "unit_price_cents": 4800,
+    "cost_price_cents": 2400,
+    "estimated_return_shipping_cents": 2800,
+    "stock_qty": 62,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": true,
+      "requires_factory_seal": false,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "BAD_FRUIT_COMPENSATION_48H"
+      ],
+      "shipping_benefit": "NONE"
+    },
+    "warranty_days": 0
+  },
+  {
+    "product_id": "PROD-EL-301",
+    "sku_id": "SKU-EL-001",
+    "title": "深空降噪无线蓝牙耳机 Pro（支持空间音频）",
+    "sku_spec": "星耀黑 / Type-C 快充版",
+    "sale_unit": "副",
+    "platform_category_id": "50018908",
+    "platform_category_path": "数码/影音电器/蓝牙耳机",
+    "after_sales_category_code": "C03",
+    "brand": "声界科技",
+    "currency": "CNY",
+    "unit_price_cents": 22900,
+    "cost_price_cents": 11800,
+    "estimated_return_shipping_cents": 1200,
+    "stock_qty": 94,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": true,
+      "requires_activation": true,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON",
+        "WARRANTY_EXCHANGE_180D"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 180
+  },
+  {
+    "product_id": "PROD-EL-302",
+    "sku_id": "SKU-EL-002",
+    "title": "氮化镓 65W 三口快充套装（含1.5m 100W线）",
+    "sku_spec": "冰川白 / 2C1A",
+    "sale_unit": "套",
+    "platform_category_id": "50018912",
+    "platform_category_path": "3C数码配件/充电器",
+    "after_sales_category_code": "C03",
+    "brand": "声界科技",
+    "currency": "CNY",
+    "unit_price_cents": 16000,
+    "cost_price_cents": 6800,
+    "estimated_return_shipping_cents": 1000,
+    "stock_qty": 240,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": false,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON",
+        "WARRANTY_EXCHANGE_180D"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 180
+  },
+  {
+    "product_id": "PROD-EL-303",
+    "sku_id": "SKU-EL-003",
+    "title": "编织快充 Type-C 数据线 100W（2米）",
+    "sku_spec": "曜石黑 / 2米",
+    "sale_unit": "根",
+    "platform_category_id": "50018915",
+    "platform_category_path": "3C数码配件/数据线",
+    "after_sales_category_code": "C03",
+    "brand": "声界科技",
+    "currency": "CNY",
+    "unit_price_cents": 2500,
+    "cost_price_cents": 900,
+    "estimated_return_shipping_cents": 600,
+    "stock_qty": 510,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": false,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON",
+        "WARRANTY_EXCHANGE_180D"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 180
+  },
+  {
+    "product_id": "PROD-SN-401",
+    "sku_id": "SKU-SN-001",
+    "title": "每日混合坚果礼盒（750g 独立小袋装）",
+    "sku_spec": "原味 / 30包×25g",
+    "sale_unit": "盒",
+    "platform_category_id": "50002766",
+    "platform_category_path": "零食/坚果/炒货/混合坚果",
+    "after_sales_category_code": "C07",
+    "brand": "松鼠小栈",
+    "currency": "CNY",
+    "unit_price_cents": 5000,
+    "cost_price_cents": 2400,
+    "estimated_return_shipping_cents": 800,
+    "stock_qty": 380,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": true,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON"
+      ],
+      "shipping_benefit": "FREIGHT_INSURANCE"
+    },
+    "warranty_days": 0,
+    "shelf_life_days": 180
+  },
+  {
+    "product_id": "PROD-SN-402",
+    "sku_id": "SKU-SN-002",
+    "title": "丹麦风味黄油曲奇饼干（铁盒密封 200g）",
+    "sku_spec": "经典原味 / 200g",
+    "sale_unit": "盒",
+    "platform_category_id": "50002768",
+    "platform_category_path": "零食/饼干/曲奇",
+    "after_sales_category_code": "C07",
+    "brand": "松鼠小栈",
+    "currency": "CNY",
+    "unit_price_cents": 2000,
+    "cost_price_cents": 950,
+    "estimated_return_shipping_cents": 600,
+    "stock_qty": 420,
+    "shelf_status": "ON_SALE",
+    "product_attributes": {
+      "is_custom_made": false,
+      "is_perishable": false,
+      "requires_factory_seal": true,
+      "requires_activation": false,
+      "near_expiry_or_defect_disclosed": false,
+      "special_promises": [
+        "SEVEN_DAY_NO_REASON"
+      ],
+      "shipping_benefit": "NONE"
+    },
+    "warranty_days": 0,
+    "shelf_life_days": 270
+  }
+]
