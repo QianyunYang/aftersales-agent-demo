@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>质检 · 归因 双Agent演示</title>
+<link rel="stylesheet" href="/qc.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">QC</span>
+    <div>
+      <h1>质检 · 归因 双Agent演示</h1>
+      <p class="sub">读取落盘对话 → 质检 badcase → 归因根因 → 修复闭环</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="modeBadge" class="mode-badge">检测中…</span>
+    <a class="ghost" href="/">客服工作台</a>
+    <a class="ghost" href="/workflow.html">调试页</a>
+  </div>
+</header>
+
+<div class="pipeline">
+  <div class="step" id="pipe1"><b>① 对话落盘</b><span>chat_messages / audit_logs</span></div>
+  <div class="arrow">→</div>
+  <div class="step" id="pipe2"><b>② 质检 Agent</b><span>E1–E6 错误检查</span></div>
+  <div class="arrow">→</div>
+  <div class="step" id="pipe3"><b>③ 归因 Agent</b><span>C1–C6 根因定位</span></div>
+  <div class="arrow">→</div>
+  <div class="step" id="pipe4"><b>④ 修复闭环</b><span>责任方 + 反事实验证</span></div>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <h2>演示样例</h2>
+    <div id="caseList"><p class="muted">加载中…</p></div>
+  </aside>
+
+  <main class="main">
+    <div id="emptyHint" class="empty-hint">
+      <p>👈 从左侧选择一个样例开始演示</p>
+      <p class="muted">「构造演示样例」为人工标注的典型 badcase；「真实落盘会话」直接读取数据库中的买家↔智能体对话与审计记录。</p>
+    </div>
+
+    <div id="caseView" class="case-view" hidden>
+      <div class="case-head">
+        <div>
+          <h2 id="caseTitle"></h2>
+          <p id="casePurpose" class="muted"></p>
+        </div>
+        <span id="caseKind" class="kind-badge"></span>
+      </div>
+
+      <div class="columns">
+        <section class="col-left">
+          <h3>买家 ↔ 智能体对话 <span class="muted small">（仅 buyer / agent 角色）</span></h3>
+          <div id="dialogue" class="dialogue"></div>
+
+          <details class="ctx">
+            <summary>智能体上下文快照（订单 / 商家配置 / 系统提示词节选）</summary>
+            <pre id="ctxJson"></pre>
+          </details>
+          <details class="ctx">
+            <summary>参考事实（facts / calc_trace / decision）</summary>
+            <pre id="factsJson"></pre>
+          </details>
+        </section>
+
+        <section class="col-right">
+          <div class="run-bar">
+            <select id="modeSelect" title="运行模式">
+              <option value="auto">自动（有Key走LLM）</option>
+              <option value="offline">离线演示</option>
+              <option value="llm">LLM 实测</option>
+            </select>
+            <button id="qcBtn" class="primary">运行质检</button>
+            <button id="attrBtn" class="primary alt" disabled>运行归因</button>
+          </div>
+          <p id="modeNote" class="muted small"></p>
+
+          <div id="qcPanel" class="panel" hidden>
+            <h3>质检结果 <span id="qcMode" class="tag"></span> <span id="qcVerdict" class="tag"></span></h3>
+            <p id="qcSummary" class="summary"></p>
+            <div id="qcFindings"></div>
+          </div>
+
+          <div id="attrPanel" class="panel" hidden>
+            <h3>归因结果 <span id="attrMode" class="tag"></span></h3>
+            <div id="attrBody"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/qc.js"></script>
+</body>
+</html>

@@ -40,6 +40,7 @@ try:
     from mock_data import MOCK_BUYER_HISTORIES, MOCK_BUYERS, MOCK_ORDERS, MOCK_PRODUCTS
 except Exception:  # dataset is optional; demo still runs with built-in seed data
     MOCK_BUYER_HISTORIES, MOCK_BUYERS, MOCK_ORDERS, MOCK_PRODUCTS = {}, {}, [], []
+import qc_demo  # 质检/归因双Agent演示后端（独立模块，零第三方依赖）
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("AFTERSALES_DB_PATH", ROOT / "data" / "aftersales.sqlite3"))
@@ -891,7 +892,7 @@ def create_chat_session(order_id: str) -> dict[str, Any] | None:
     with connect(DB_PATH) as db:
         db.execute("INSERT INTO chat_sessions VALUES(?,?,?,?,?)", (session_id, order_id, order["user_id"], now_iso(), now_iso()))
     CHAT_RUNTIME[session_id] = {"generation": 0, "busy": False, "typing": "", "thinking_text": "", "last_result": None, "timer": None, "worker_running": False, "pending_restart": False}
-    append_chat_message(session_id, "agent", "您好，我是河套生活小店售后助手，已收到您的消息。请问这笔订单遇到了什么问题？", meta={"type": "greeting", "quick_ack": "已收到，正在为您核实订单和处理方案，请稍等。"})
+    # 打招呼延迟到买家发出第一句话之后（见 send_chat_message），进入会话时不再抢先发言。
     return get_chat_state(session_id)
 
 
@@ -1046,7 +1047,10 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
         if not session_row:
             return
         messages = get_chat_messages(session_id, include_local_path=True)
-        last_agent_index = max((i for i, m in enumerate(messages) if m.get("role") in ("agent", "system_warning")), default=-1)
+        # 打招呼是礼节性消息，不作为"已处理"边界，否则买家首句会被跳过。
+        last_agent_index = max((i for i, m in enumerate(messages)
+                                if m.get("role") in ("agent", "system_warning")
+                                and (m.get("meta") or {}).get("type") != "greeting"), default=-1)
         pending = messages[last_agent_index + 1:]
         pending_buyers = [m for m in pending if m.get("role") == "buyer"]
         if not pending_buyers:
@@ -1151,6 +1155,11 @@ def send_chat_message(session_id: str, text: str, attachments: list[dict[str, An
             saved_attachments.append(save_chat_attachment(attachment))
     message = append_chat_message(session_id, "buyer", text.strip() or ("[图片/视频]" if saved_attachments else ""),
                                   attachments=saved_attachments, meta=meta or {})
+    # 买家第一句话发出后，客服再打招呼（仅首条触发）。
+    with connect(DB_PATH) as db:
+        buyer_count = db.execute("SELECT COUNT(*) FROM chat_messages WHERE session_id=? AND role='buyer'", (session_id,)).fetchone()[0]
+    if buyer_count == 1:
+        append_chat_message(session_id, "agent", "您好，我是河套生活小店售后助手，已收到您的消息。请问这笔订单遇到了什么问题？", meta={"type": "greeting", "quick_ack": "已收到，正在为您核实订单和处理方案，请稍等。"})
     with CHAT_LOCK:
         runtime = CHAT_RUNTIME.setdefault(session_id, {"generation": 0, "busy": False, "typing": "", "last_result": None, "timer": None, "worker_running": False, "pending_restart": False})
         runtime["generation"] = int(runtime.get("generation", 0)) + 1
@@ -1551,7 +1560,7 @@ def api_request(messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] |
     if os.environ.get("DISABLE_THINKING", "").strip().lower() in ("1", "true", "yes", "on"):
         # Best-effort switch for OpenAI-compatible reasoning models.  Upstream support varies.
         body["thinking"] = {"type": "disabled"}
-        body["reasoning_effort"] = "none"
+        body["reasoning_effort"] = os.environ.get("REASONING_EFFORT", "none")
     if tools:
         body["tools"] = tools
     if stream:
@@ -3639,13 +3648,24 @@ class DemoHandler(BaseHTTPRequestHandler):
         if route == "/api/simulator/scenarios":
             self.send_json(200, {"scenarios": {key: {k: v for k, v in value.items() if k not in ("scripted_message", "override_message")} for key, value in SIM_SCENARIOS.items()}})
             return
+        if route == "/api/qc/cases":
+            self.send_json(200, {"cases": qc_demo.list_cases(DB_PATH), "error_types": qc_demo.ERROR_TYPES,
+                                 "cause_types": qc_demo.CAUSE_TYPES, "llm_available": api_configured()}); return
+        if route == "/api/qc/case_detail":
+            cid = (parse_qs(parsed.query).get("case_id") or [""])[0]
+            detail = qc_demo.get_case_detail(cid, DB_PATH)
+            if detail is None:
+                self.send_json(404, {"error": "样例不存在"}); return
+            self.send_json(200, detail); return
+        if route in ("/qc", "/qc.html"):
+            self.serve_file(ROOT / "static" / "qc.html", "text/html; charset=utf-8"); return
         if route in ("/", "/index.html", "/dashboard.html"):
             self.serve_file(ROOT / "static" / "dashboard.html", "text/html; charset=utf-8")
             return
         if route in ("/workflow", "/workflow.html"):
             self.serve_file(ROOT / "static" / "index.html", "text/html; charset=utf-8")
             return
-        if route in ("/app.js", "/styles.css", "/dashboard.js", "/dashboard.css"):
+        if route in ("/app.js", "/styles.css", "/dashboard.js", "/dashboard.css", "/qc.js", "/qc.css"):
             path = ROOT / "static" / route.lstrip("/")
             content_type = "text/javascript; charset=utf-8" if path.suffix == ".js" else "text/css; charset=utf-8"
             self.serve_file(path, content_type)
@@ -3685,6 +3705,23 @@ class DemoHandler(BaseHTTPRequestHandler):
             data = json.loads(body.decode("utf-8")) if body else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "请求必须是合法 JSON"}); return
+        if route in ("/api/qc/run", "/api/qc/attribute"):
+            llm = None
+            if api_configured():
+                def llm(messages, max_tokens, timeout):
+                    return api_request(messages, max_tokens=max_tokens, timeout=timeout)
+            try:
+                if route == "/api/qc/run":
+                    out = qc_demo.run_qc(str(data.get("case_id") or ""), DB_PATH,
+                                         mode=str(data.get("mode") or "auto"), llm=llm)
+                else:
+                    out = qc_demo.run_attribution(str(data.get("case_id") or ""), data.get("qc_result") or {}, DB_PATH,
+                                                  mode=str(data.get("mode") or "auto"), llm=llm)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)}); return
+            except Exception as exc:
+                self.send_json(502, {"error": f"质检/归因执行失败: {exc}"}); return
+            self.send_json(200, out); return
         if route == "/api/execute":
             if not isinstance(data, dict):
                 self.send_json(400, {"error": "输入根节点必须是 JSON 对象"}); return
