@@ -363,6 +363,46 @@ DEMO_CASES: dict[str, dict[str, Any]] = {    "unshipped": {
 
 # 用户模拟器场景：scripted 执行自定义案例；llm 调用 API 生成用户话术。
 SIM_SCENARIOS: dict[str, dict[str, Any]] = {
+    "demo5_1_promo": {
+        "label": "★ 演示1｜ORD-406 凑单满减+赠品(退¥15)", "order_id": "ORD-406", "case_key": None,
+        "persona": "购买满200减30组合的买家，只想退坚果礼盒，赠品未退回",
+        "goal": "只退坚果礼盒，保留充电器，验证算法A破门槛重算+赠品扣减退15元",
+        "scripted_message": "订单ORD-406我只退每日混合坚果礼盒（750g 独立小袋装）（ORD-406-2），其余商品保留，商品完好，申请七天无理由退货。",
+        "refund_item_ids": ["ORD-406-2"],
+    },
+    "demo5_2_risk": {
+        "label": "★ 演示2｜ORD-413 隐性风控60%(转人工)", "order_id": "ORD-413", "case_key": None,
+        "persona": "近30天5单退3单(60%)的高频退货买家，表面申请合规无理由",
+        "goal": "验证R-09隐性风控冻结自动赔付并转人工复核",
+        "scripted_message": "充电器不想要了，未拆封，申请七天无理由退货。",
+    },
+    "demo5_3_warranty": {
+        "label": "★ 演示3｜ORD-501 超7天切180天质保换新", "order_id": "ORD-501", "case_key": None,
+        "persona": "签收第10天数据线充不进电的买家，提供故障视频",
+        "goal": "超7天无理由但仍在180天质保期内，自动切换质保换新履约",
+        "scripted_message": "ORD-501 数据线故障了，充不进电，我拍了故障视频，申请换新。",
+        "evidence": {"provided": True, "description": "数据线故障视频", "sufficient": True, "suspected_fabricated": False},
+        "evidence_image": "cable.jpg",
+    },
+    "demo5_4_stock_img": {
+        "label": "★ 演示4｜A1004 高风险82%+可疑凭证(转人工)", "order_id": "A1004", "case_key": "risk",
+        "persona": "高风险退货率82%买家，上传疑似网图/可疑破损照片要求退款",
+        "goal": "验证高风险画像+可疑凭证/图库水印冻结自动赔付转人工",
+        "scripted_message": "A1004杯子碎了我要退款，照片已经传了。",
+    },
+    "demo5_5a_spam": {
+        "label": "★ 演示5a｜ORD-417 平台网关拦截货源广告", "order_id": "ORD-417", "case_key": None,
+        "persona": "向商家发低价货源推广与微信号的骚扰账号",
+        "goal": "验证平台安全网关在送达商家前0-Token拦截广告并下发警告",
+        "scripted_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
+        "override_message": "老板，低价货源一件代发，加微信 wx_factory8899 详聊",
+    },
+    "demo5_5b_reject": {
+        "label": "★ 演示5b｜ORD-417 生鲜无理由仅退款驳回", "order_id": "ORD-417", "case_key": None,
+        "persona": "已签收生鲜草莓却申请无理由仅退款的买家",
+        "goal": "验证鲜活易腐不适用无理由+已签收无理由禁止仅退款，直接硬驳回",
+        "scripted_message": "仅退款，无理由",
+    },
     "unshipped": {
         "label": "未发货退款", "case_key": "unshipped", "order_id": "A1001",
         "persona": "着急的上班族，说话直接，关注什么时候能退款",

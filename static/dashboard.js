@@ -65,7 +65,12 @@ async function loadApiStatus() {
   } catch { $('#apiBadge').className = 'badge gray'; $('#apiBadge').textContent = '状态未知'; }
 }
 
+const DEMO5_ORDER_IDS = ['ORD-406', 'ORD-413', 'ORD-501', 'A1004', 'ORD-417'];
+
 function visibleOrders() {
+  if (orderFilter === 'demo5') {
+    return DEMO5_ORDER_IDS.map((id) => allOrders.find((o) => o.order_id === id)).filter(Boolean);
+  }
   if (orderFilter === 'mock') return allOrders.filter((order) => order.dataset === 'mock-v4');
   if (orderFilter === 'risk') {
     const rank = { high: 0, mid: 1, low: 2 };
