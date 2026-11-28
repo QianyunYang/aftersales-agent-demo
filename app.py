@@ -2709,8 +2709,37 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
                                 amount=amount, amount_cents=int(round(amount * 100)), remedy_type="REFUND",
                                 return_required=False, shipping_payer="seller",
                                 calc_trace={"status": "NOT_APPLICABLE", "reason": "未发货整单取消，按实付全额退"})
+    if order.get("shipment_status") == "logistics_exception":
+        amount = round_money(order.get("paid_amount"))
+        amount_cents = int(round(amount * 100))
+        if amount_cents > int(merchant.get("auto_refund_limit_cents", 20000)):
+            return set_decision(
+                "human_review", ["R-04", "R-10"],
+                f"物流已核实异常（滞留/疑损），应全额保障退款 ¥{amount:.2f}，因超过自动打款上限已转人工审批。",
+                amount=amount, amount_cents=amount_cents, blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type="REFUND",
+            )
+        return set_decision(
+            "refund_only", ["R-04"],
+            f"物流已核实异常（滞留/疑损），金额 ¥{amount:.2f} 在自动授权范围内，已极速登记全额仅退款并向承运商理赔。",
+            amount=amount, amount_cents=amount_cents, remedy_type="REFUND",
+            return_required=False, shipping_payer="seller",
+            calc_trace={"status": "NOT_APPLICABLE", "reason": "物流异常全责赔付，按实付全额退"},
+        )
     if order.get("shipment_status") == "shipped":
-        return set_decision("need_more_info", ["R-01"], "订单已发货但尚未签收，建议先拒收或联系物流拦截；如已签收，请说明商品状态后再走无理由或质量问题。")
+        buyer_msg_all = buyer_text(case)
+        buyer_claims_rejected = bool(re.search(r"拒收|拒签|已拦截|拦截成功|退回去了|让快递退", buyer_msg_all))
+        is_perishable = code in ("C08", "C10") or bool(attrs.get("is_perishable"))
+        if is_perishable:
+            if buyer_claims_rejected:
+                msg = "您购买的生鲜冷链商品不支持个人原因无理由拒收，且系统当前查到的物流轨迹尚未回传拒收退回记录，暂无法自动退款。我已为您转人工客服核实快递拒收原因与冷链损耗责任；如果是因物流延误、破损或坏果拒收，请补充快递拒收凭证或现场照片。"
+                return set_decision("human_review", ["R-01", "R-04"], msg, reply_text_hint=msg, blocked_actions=["AUTO_APPROVE_REFUND"])
+            msg = "该订单为生鲜冷链商品且已发出，不支持个人原因拒收或七天无理由退货。请您先当面验货签收；如签收后发现坏果、化冻或包装破损，请在 48 小时内拍照上传，我会为您核实坏果赔付或转人工处理。"
+            return set_decision("need_more_info", ["R-01", "R-02"], msg, reply_text_hint=msg)
+        if buyer_claims_rejected:
+            msg = "已收到您反馈包裹已拒收，但系统当前查到的物流轨迹仍在派送中、尚未回传拒收退回记录，暂无法自动打款。我已为您转人工核实快递拦截与拒收状态，确认包裹退回后即可办理全额退款；如有快递员拒收截图也可以发给我。"
+            return set_decision("human_review", ["R-04"], msg, reply_text_hint=msg, blocked_actions=["AUTO_APPROVE_REFUND"])
+        msg = "订单已发货但尚未签收，建议先拒收或联系物流拦截，待物流回传退回状态后即可办理退款；如已签收，请说明商品状态后再走无理由或质量问题。"
+        return set_decision("need_more_info", ["R-01"], msg, reply_text_hint=msg)
 
     if facts.get("refund_items_ambiguous"):
         names = "、".join(str(i.get("name") or i.get("product_id")) for i in items)

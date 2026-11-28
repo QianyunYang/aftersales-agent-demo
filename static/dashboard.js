@@ -13,7 +13,7 @@ const DISPOSITION = {
   spam_blocked: ['网关已拦截 · 未送达商家', 'bad'],
 };
 const STATUS_LABEL = {
-  not_shipped: '未发货', unshipped: '未发货', shipped: '已发货', delivered: '已签收', returned: '已退回',
+  not_shipped: '未发货', unshipped: '未发货', shipped: '已发货', logistics_exception: '物流异常', delivered: '已签收', returned: '已退回',
   none: '无售后', simulated_refund_approved: '退款已登记', return_refund_pending: '退货待处理',
   exchange_pending: '换新/补发处理中',
   manual_review: '人工处理中', awaiting_evidence: '待补凭证', awaiting_information: '待补充信息', closed_no_refund: '已关闭',

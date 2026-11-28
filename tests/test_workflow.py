@@ -457,6 +457,51 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertEqual(res_ship["decision"]["disposition"], "need_more_info")
         self.assertIn("EX-SHIPPING", res_ship["decision"]["rules"])
 
+    def test_shipped_perishable_rejection_never_loops_and_logistics_exception_handled(self):
+        # 1) ORD-202 生鲜车厘子派送中：先提醒生鲜不支持无理由拒收；买家回复“已经拒收”时转人工核实，绝不死循环重复“建议先拒收”
+        ord_202 = app.get_db_order("ORD-202", self.db)
+        res_202_ask = self.run_case({
+            "user_id": ord_202["user_id"], "order_id": "ORD-202",
+            "current_message": "我不想要了，帮我退款", "conversation_history": [],
+        })
+        self.assertEqual(res_202_ask["decision"]["disposition"], "need_more_info")
+        self.assertNotIn("建议先拒收", res_202_ask["reply"]["text"])
+        self.assertIn("生鲜", res_202_ask["reply"]["text"])
+
+        res_202_rej = self.run_case({
+            "user_id": ord_202["user_id"], "order_id": "ORD-202",
+            "current_message": "已经拒收",
+            "conversation_history": [{"role": "user", "content": "我不想要了"}],
+        })
+        self.assertEqual(res_202_rej["decision"]["disposition"], "human_review")
+        self.assertNotIn("建议先拒收", res_202_rej["reply"]["text"])
+
+        # 2) ORD-201 普通商品派送中，买家回复“已经拒收” -> 转人工核实物流拒收回传，不死循环
+        ord_201 = app.get_db_order("ORD-201", self.db)
+        res_201_rej = self.run_case({
+            "user_id": ord_201["user_id"], "order_id": "ORD-201",
+            "current_message": "已经拒收", "conversation_history": [],
+        })
+        self.assertEqual(res_201_rej["decision"]["disposition"], "human_review")
+        self.assertIn("尚未回传拒收退回记录", res_201_rej["reply"]["text"])
+
+        # 3) ORD-301 (48元) / ORD-302 (229元) 物流异常：小额自动极速仅退款，大额超200转人工
+        ord_301 = app.get_db_order("ORD-301", self.db)
+        res_301 = self.run_case({
+            "user_id": ord_301["user_id"], "order_id": "ORD-301",
+            "current_message": "快递异常一直不动，申请退款", "conversation_history": [],
+        })
+        self.assertEqual(res_301["decision"]["disposition"], "refund_only")
+        self.assertEqual(res_301["decision"]["amount"], 48.0)
+
+        ord_302 = app.get_db_order("ORD-302", self.db)
+        res_302 = self.run_case({
+            "user_id": ord_302["user_id"], "order_id": "ORD-302",
+            "current_message": "快递异常停滞，申请退款", "conversation_history": [],
+        })
+        self.assertEqual(res_302["decision"]["disposition"], "human_review")
+        self.assertIn("R-10", res_302["decision"]["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()

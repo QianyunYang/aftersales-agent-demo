@@ -66,6 +66,8 @@ def _shipment_status(raw: dict[str, Any], signed: str | None) -> str:
     trade_status = str(raw.get("trade_status") or "")
     if trade_status == "WAIT_SELLER_SEND_GOODS":
         return "not_shipped"
+    if any(str(f.get("logistics_status") or "").upper() == "LOGISTICS_EXCEPTION" for f in raw.get("fulfillments") or []):
+        return "logistics_exception"
     if signed:
         return "delivered"
     if trade_status in ("TRADE_FINISHED", "TRADE_CLOSED"):
