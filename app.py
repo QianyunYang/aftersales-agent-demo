@@ -1474,7 +1474,7 @@ def case_text(case: dict[str, Any]) -> str:
 STOCK_WATERMARK_RE = re.compile(
     r"(?:摄图网|视觉中国|千图网|千库网|包图网|图虫|花瓣网|站酷|昵图网|我图网|图怪兽|创客贴|稿定设计|"
     r"shutterstock|getty\s*images|istock|adobe\s*stock|depositphotos|dreamstime|alamy|123rf|veer|ic\s*photo|vcg|"
-    r"699pic\.com|588ku\.com|vcg\.com|nipic\.com|"
+    r"699pi[c(\[,\s.\-]{0,4}(?:com|co)?|588ku(?:\.com)?|vcg\.com|nipic(?:\.com)?|ibaotu|58pic|"
     r"小红书|小红书号|抖音|抖音号|快手|微博|知乎|闲鱼|百度图片|百家号|豆包\s*AI|豆包AI|即梦\s*AI|可灵\s*AI|AI\s*生成|"
     r"版权水印|图库水印|素材水印|水印标识|带有水印|显眼水印|版权所有|禁止盗图|仅供预览|样图|网络图片|网图素材|水印)",
     flags=re.I,
