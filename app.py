@@ -611,6 +611,16 @@ def append_chat_message(session_id: str, role: str, text: str, *, attachments: l
             "status": status, "created_at": created_at}
 
 
+def mark_chat_messages_blocked(message_ids: list[str], db_path: Path | str | None = None) -> None:
+    if not message_ids:
+        return
+    with connect(db_path) as db:
+        db.executemany(
+            "UPDATE chat_messages SET status = 'blocked_by_gateway' WHERE message_id = ?",
+            [(mid,) for mid in message_ids],
+        )
+
+
 def get_chat_messages(session_id: str, db_path: Path | str | None = None, *, include_local_path: bool = False) -> list[dict[str, Any]]:
     with connect(db_path) as db:
         rows = db.execute("SELECT * FROM chat_messages WHERE session_id=? ORDER BY rowid", (session_id,)).fetchall()
@@ -774,7 +784,7 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
         if not session_row:
             return
         messages = get_chat_messages(session_id, include_local_path=True)
-        last_agent_index = max((i for i, m in enumerate(messages) if m.get("role") == "agent"), default=-1)
+        last_agent_index = max((i for i, m in enumerate(messages) if m.get("role") in ("agent", "system_warning")), default=-1)
         pending = messages[last_agent_index + 1:]
         pending_buyers = [m for m in pending if m.get("role") == "buyer"]
         if not pending_buyers:
@@ -784,7 +794,11 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
                 runtime["worker_running"] = False
                 runtime["typing"] = ""
             return
-        history = messages[:last_agent_index + 1]
+        # 已被网关拦截的广告消息绝不进入商家上下文历史
+        history = [
+            m for m in messages[:last_agent_index + 1]
+            if m.get("status") != "blocked_by_gateway" and m.get("role") != "system_warning"
+        ]
         text = "\n".join(str(m.get("text") or "") for m in pending_buyers if m.get("text"))
         attachments = []
         for message in pending_buyers:
@@ -812,10 +826,39 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             result = commit_chat_result(case, result)
             reply = result.get("reply") or {}
             compact = {"facts": result.get("facts"), "decision": result.get("decision"), "audit_id": result.get("audit_id"), "workflow": result.get("workflow"), "trace": result.get("trace"), "warnings": result.get("warnings", []), "self_check": result.get("self_check")}
-            append_chat_message(
-                session_id, "agent", reply.get("text") or (result.get("decision") or {}).get("summary", "已收到您的售后请求。"),
-                reply_to=reply.get("reply_to") or {"content": text}, status="sent", meta=compact,
-            )
+            decision_obj = result.get("decision") or {}
+            if decision_obj.get("disposition") == "spam_blocked":
+                # 平台风控网关发送前拦截：标记原始广告消息未送达商家，并下发系统级违规警告（不由商家客服回复）
+                mark_chat_messages_blocked([str(m.get("message_id")) for m in pending_buyers if m.get("message_id")])
+                warn_count = sum(1 for m in messages if m.get("role") == "system_warning") + 1
+                guard = decision_obj.get("spam_guard") or {}
+                layer_labels = {
+                    "L1_ANTI_OBFUSCATION_RULE": "L1 反混淆规则护栏",
+                    "L2_MULTIMODAL_VISION_GUARD": "L2 多模态图片识别护栏",
+                    "L3_LLM_SEMANTIC_GUARD": "L3 语义大模型护栏",
+                }
+                layer_cn = layer_labels.get(str(guard.get("detection_layer")), "风控网关护栏")
+                if warn_count >= 3:
+                    warn_text = (
+                        f"【平台风控网关已拦截 · 账号骚扰预警】检测到商业推广/货源推销或站外引流内容（{layer_cn}）。"
+                        f"该消息未送达商家，您已累计触发 {warn_count} 次违规警告，系统已记录骚扰行为并限制非售后消息发送。"
+                    )
+                else:
+                    warn_text = (
+                        f"【平台风控网关已拦截 · 消息未送达商家】检测到商业广告、货源推销或站外引流内容（{layer_cn}）。"
+                        f"该消息已在网关层拦断，未打扰商家且未创建工单。请勿发送广告或骚扰信息（本会话第 {warn_count}/3 次警告）。"
+                    )
+                compact["gateway_intercepted"] = True
+                compact["warning_count"] = warn_count
+                append_chat_message(
+                    session_id, "system_warning", warn_text,
+                    reply_to={}, status="gateway_warning", meta=compact,
+                )
+            else:
+                append_chat_message(
+                    session_id, "agent", reply.get("text") or decision_obj.get("summary", "已收到您的售后请求。"),
+                    reply_to=reply.get("reply_to") or {"content": text}, status="sent", meta=compact,
+                )
             runtime["busy"] = False
             runtime["typing"] = ""
             runtime["thinking_text"] = ""

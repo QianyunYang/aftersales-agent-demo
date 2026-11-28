@@ -252,3 +252,12 @@ h1 { font-size: 16px; letter-spacing: .02em; }
 .state-change { margin-top: 6px; color: var(--muted); font-family: var(--mono); font-size: 9.8px; }
 
 .retention { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fff8ee; border: 1px solid #f0d9b4; color: #8a6b38; font-size: 10.5px; line-height: 1.5; }
+
+/* Gateway pre-delivery spam interception styles */
+.buyer-bubble.blocked-bubble { background: #fbf4f4 !important; border: 1px dashed #e0a3a3 !important; color: #8c6b6b !important; opacity: 0.85; }
+.blocked-badge { margin-top: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 999px; background: #fdeaea; border: 1px solid #f3bcbc; color: #b83b3b; font-size: 10px; font-weight: 600; }
+.blocked-exclaim { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; background: #d64545; color: #fff; font-size: 10px; font-weight: 700; }
+.gateway-warning-row { display: flex; justify-content: center; margin: 10px 0 14px; }
+.gateway-warning-card { max-width: 82%; padding: 10px 14px; border-radius: 10px; background: #fff6f2; border: 1px solid #f3c4b2; color: #8c3d22; box-shadow: 0 2px 10px rgba(180, 60, 30, 0.06); }
+.gateway-warning-title { font-size: 11px; font-weight: 700; color: #b53d1c; margin-bottom: 4px; }
+.gateway-warning-body { font-size: 11.5px; line-height: 1.6; color: #6e3b28; }
