@@ -604,6 +604,36 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertEqual(r402["decision"]["disposition"], "human_review")
         self.assertIn("EX-STOCK-IMAGE", r402["decision"]["rules"])
 
+    def test_signed_no_reason_refund_only_rejected_and_missing_category_limit_escalates(self):
+        # 复现现场截屏漏洞：ORD-417(生鲜草莓 ¥60 已签收) 发“仅退款，无理由”绝不能自动通过仅退款！
+        o417 = app.get_db_order("ORD-417", self.db)
+        r_no_reason = self.run_case({
+            "user_id": o417["user_id"], "order_id": "ORD-417",
+            "current_message": "仅退款，无理由",
+        })
+        self.assertEqual(r_no_reason["decision"]["disposition"], "not_eligible")
+        self.assertIn("R-08", r_no_reason["decision"]["policy_refs"])
+
+        # 同单称“烂了仅退款”但没传照片 -> 必须要求补证 need_evidence，不能自动退款
+        db2 = Path(self.tempdir.name) / "ord417_2.sqlite3"
+        app.init_db(db2)
+        r_no_ev = app.decide_after_sales({
+            "user_id": o417["user_id"], "order_id": "ORD-417",
+            "current_message": "草莓烂了，我要仅退款",
+        }, db2, use_model=False)
+        self.assertEqual(r_no_ev["decision"]["disposition"], "need_evidence")
+
+        # 同单传了坏果照片申请仅退款，因生鲜C08未开通自动免退阈值（¥60）-> 转人工复核 human_review，不自动放款
+        db3 = Path(self.tempdir.name) / "ord417_3.sqlite3"
+        app.init_db(db3)
+        r_with_ev = app.decide_after_sales({
+            "user_id": o417["user_id"], "order_id": "ORD-417",
+            "current_message": "草莓烂了，我要仅退款",
+            "evidence": {"provided": True, "description": "坏果实拍照片", "sufficient": True},
+        }, db3, use_model=False)
+        self.assertEqual(r_with_ev["decision"]["disposition"], "human_review")
+        self.assertIn("R-08", r_with_ev["decision"]["policy_refs"])
+
 
 if __name__ == "__main__":
     unittest.main()

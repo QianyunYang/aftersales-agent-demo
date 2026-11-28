@@ -2881,14 +2881,36 @@ def evaluate_policy_decision(case: dict[str, Any], facts: dict[str, Any], order:
         selected_codes = {str(item.get("category_code") or "") for item in (selected_items or items) if item.get("category_code")}
         if len(selected_codes) > 1:
             return set_decision("human_review", ["R-08"], "多类目商品同时申请仅退款，无法可靠拆分小额免退阈值，已转人工逐项核对。")
-        if intent in ("other", "refund") and not evidence_sufficient:
-            return set_decision("need_more_info", ["R-08"], "已签收订单申请仅退款，需要先核对免退依据（未收到货、商家责任或双方协商）；否则请改为退货退款。")
+        if intent == "no_reason":
+            if code in ("C08", "C10") or attrs.get("is_perishable") or attrs.get("is_custom_made"):
+                return set_decision(
+                    "not_eligible", ["R-01", "R-02", "R-08"],
+                    "该商品属于鲜活易腐/定作等不适用七天无理由类目，且已签收订单不支持个人无理由仅退款；如商品存在坏果、腐烂或质量问题，请补充清晰照片/视频凭证另行核查。",
+                )
+            return set_decision(
+                "not_eligible", ["R-08"],
+                "已签收订单的个人无理由退货不支持“仅退款（不退货）”。如商品完好且在七天无理由期内，请改选“退货退款”并寄回商品。",
+            )
+        if intent == "quality_issue" and not evidence_sufficient:
+            return set_decision(
+                "need_evidence", ["R-04", "R-08"],
+                "已签收订单因质量或破损申请仅退款，请先补充能体现商品问题部位、包装与快递面单的清晰照片或视频，核实后再判定是否符合免退条件。",
+            )
+        if not evidence_sufficient:
+            return set_decision("need_more_info", ["R-08"], "已签收订单申请仅退款，需要先核对免退依据（未收到货、商家质量责任或双方协商）及对应凭证；否则请改为退货退款。")
         calc = calc_refund_amount(order, facts.get("refund_item_ids"), responsibility="seller")
         decision["calc_trace"] = calc
         decision["amount_breakdown"] = calc
         limit_cents = int((merchant.get("low_value_refund_only_limit_cents") or {}).get(code, 0) or 0)
         decision["low_value_limit_cents"] = limit_cents
-        if limit_cents and calc["amount_cents"] > limit_cents:
+        if limit_cents <= 0:
+            return set_decision(
+                "human_review", ["R-08"],
+                f"该品类（{code or '当前类目'}）未开通已签收自动仅退款免退通道，本次实付 ¥{calc['amount']:.2f} 已转人工核对免退依据与凭证，暂不自动打款。",
+                amount=calc["amount"], amount_cents=calc["amount_cents"],
+                blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type="REFUND",
+            )
+        if calc["amount_cents"] > limit_cents:
             return set_decision("human_review", ["R-08"], f"已签收商品申请仅退款，本次商品实付 ¥{calc['amount']:.2f} 超过店铺免退复核线 ¥{limit_cents/100:.2f}，已转人工核对免退依据，款项待复核。",
                                 amount=calc["amount"], amount_cents=calc["amount_cents"],
                                 blocked_actions=["AUTO_APPROVE_REFUND"], remedy_type="REFUND")
