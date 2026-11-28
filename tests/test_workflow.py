@@ -316,6 +316,30 @@ class WorkflowEngineTests(unittest.TestCase):
         self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L2_MULTIMODAL_VISION_GUARD")
         self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
 
+    def test_short_obfuscated_low_price_ad_blocked_without_ticket(self):
+        for message in ("老板，超-低-价-货 -18128223004", "老板，超低价货 18128223004", "老板，一-件-代-发 18128223004"):
+            result = self.run_case({"current_message": message, "conversation_history": []})
+            self.assertEqual(result["decision"]["disposition"], "spam_blocked", message)
+            self.assertIsNone(result["decision"].get("ticket_id"))
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+
+    def test_contact_without_sales_intent_forces_llm_even_on_fast_path(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "老板，这边能给您省三成，18128223004"
+        with unittest.mock.patch.object(app, "api_configured", return_value=True), unittest.mock.patch.object(
+            app, "extract_with_model", return_value={"intent": "spam_ad", "spam_or_ad_detected": True}
+        ) as extract:
+            result = app.decide_after_sales(case, self.db, use_model=True, fast=True)
+        extract.assert_called_once()
+        self.assertEqual(result["decision"]["disposition"], "spam_blocked")
+        self.assertEqual(result["decision"]["spam_guard"]["detection_layer"], "L3_LLM_SEMANTIC_GUARD")
+        self.assertEqual(len(app.latest_state(self.db)["tickets"]), 0)
+
+    def test_price_complaint_and_delivery_phone_are_not_ads(self):
+        for message in ("订单A1001有超低价活动，申请价保，电话18128223004", "快递请联系18128223004", "老板，超低价是真的吗"):
+            guard = app.risk_engine.check_spam_harassment(message)
+            self.assertEqual(guard["action"], "pass", message)
+
     def test_l3_subtle_slang_caught_by_llm_semantic_guard(self):
         case = {
             "user_id": "stranger_100",

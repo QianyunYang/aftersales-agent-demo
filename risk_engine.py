@@ -394,6 +394,8 @@ def _normalize_for_spam_check(text: str) -> str:
         else:
             chars.append(ch)
     norm = "".join(chars)
+    # 还原中文拆字推广，例如“超-低-价-货”；仅合并汉字间的混淆分隔符。
+    norm = re.sub(r"(?<=[\u4e00-\u9fff])[\s\-_.*·•/\u200b\u200c\u200d\ufeff]+(?=[\u4e00-\u9fff])", "", norm)
     # 中文数字（含“幺”）折叠，便于识别如“一三八...”拆字手机号
     cn_map = str.maketrans("零〇一幺二三四五六七八九壹贰叁肆伍陆柒捌玖", "001123456789123456789")
     norm_digits = norm.translate(cn_map)
@@ -496,7 +498,7 @@ def check_spam_harassment(
     lower = norm_text.lower()
     cfg = RISK_CONFIG["spam_harassment"]
 
-    ad_hits = [kw for kw in cfg["ad_keywords"] if kw.lower() in lower]
+    ad_hits = [kw for kw in cfg["ad_keywords"] if _normalize_for_spam_check(kw).lower() in lower]
     off_platform_hits = [kw for kw in cfg["off_platform_keywords"] if kw.lower() in lower]
     gray_hits = [kw for kw in cfg.get("gray_suspect_keywords", []) if kw.lower() in lower]
 
@@ -523,6 +525,9 @@ def check_spam_harassment(
 
     has_off_platform_contact = bool(wechat_ids or qq_ids or urls)
     has_any_contact = bool(phones or wechat_ids or qq_ids or urls)
+    # 短促销词与联系方式组合才直接拦截，避免误伤正常买家讨论价格或留电话。
+    if has_any_contact and not inferred_after_sales:
+        ad_hits.extend(kw for kw in ("低价货", "超低价", "特价供货") if kw in lower and kw not in ad_hits)
 
     # L2 多模态图片广告/二维码/报价单检测（先剔除“未出现二维码/报价单”等否定句，再做反混淆广告词与联系方式识别）
     visual_text_raw = str(multimodal_summary or "").strip()
@@ -548,7 +553,7 @@ def check_spam_harassment(
         "ad_keywords": ad_hits,
         "off_platform_keywords": off_platform_hits,
         "visual_ad_keywords": visual_ad_hits,
-        "gray_suspect": bool(gray_hits or off_platform_hits or ad_hits),
+        "gray_suspect": bool(gray_hits or off_platform_hits or ad_hits or (has_any_contact and not inferred_after_sales)),
         "inferred_after_sales": inferred_after_sales,
         "masked_contacts": masked_contacts,
         "url_count": len(urls),
