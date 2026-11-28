@@ -1,0 +1,232 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import app
+
+
+class WorkflowEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.db = Path(self.tempdir.name) / "test.sqlite3"
+        app.init_db(self.db)
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def run_case(self, case):
+        return app.decide_after_sales(case, self.db, use_model=False)
+
+    def test_unshipped_paid_order_full_refund(self):
+        result = self.run_case(app.DEMO_CASES["unshipped"])
+        self.assertEqual(result["decision"]["disposition"], "refund_only")
+        self.assertEqual(result["decision"]["amount"], 129.9)
+        self.assertIn("R02", result["decision"]["rules"])
+        self.assertIsNotNone(result["decision"]["ticket_id"])
+        self.assertEqual(app.get_db_order("A1001", self.db)["after_sales_state"], "simulated_refund_approved")
+
+    def test_quality_issue_with_evidence_return_refund(self):
+        result = self.run_case(app.DEMO_CASES["quality"])
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+        self.assertEqual(result["decision"]["amount"], 119.9)
+        self.assertIn("R04", result["decision"]["rules"])
+        self.assertEqual(app.get_db_order("A1002", self.db)["after_sales_state"], "return_refund_pending")
+
+    def test_seven_day_no_reason(self):
+        result = self.run_case(app.DEMO_CASES["no_reason"])
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+        self.assertIn("R05", result["decision"]["rules"])
+
+    def test_high_risk_freeze_to_human(self):
+        result = self.run_case(app.DEMO_CASES["risk"])
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R08", result["decision"]["rules"])
+        self.assertEqual(app.get_db_order("A1004", self.db)["after_sales_state"], "manual_review")
+
+    def test_unknown_order_does_not_create_ticket(self):
+        result = self.run_case(app.DEMO_CASES["unknown_order"])
+        self.assertEqual(result["decision"]["disposition"], "not_found")
+        self.assertIn("R01", result["decision"]["rules"])
+        self.assertNotIn("ticket_id", result["decision"])
+
+    def test_logistics_timeout_escalates(self):
+        result = self.run_case(app.DEMO_CASES["logistics_timeout"])
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("EX-TOOL-TIMEOUT", result["decision"]["rules"])
+        self.assertEqual(app.get_db_order("A1002", self.db)["after_sales_state"], "manual_review")
+
+    def test_not_owner_rejected(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["user_id"] = "buyer_002"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "not_found")
+        self.assertEqual(result["decision"]["rules"], ["R01"])
+
+    def test_duplicate_request_returns_existing_ticket(self):
+        first = self.run_case(app.DEMO_CASES["quality"])
+        second = self.run_case(app.DEMO_CASES["quality"])
+        self.assertEqual(second["decision"]["disposition"], "existing_case")
+        self.assertEqual(first["decision"]["ticket_id"], second["decision"]["ticket_id"])
+
+    def test_price_protection_difference(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["current_message"] = "订单A1001降价了，申请价保退差价。"
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "price_difference_refund")
+        self.assertEqual(result["decision"]["amount"], 10.0)
+
+    def test_single_order_auto_selected_when_missing(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["order_id"] = ""
+        case["current_message"] = "我要退款，帮我看看我的订单。"
+        result = self.run_case(case)
+        self.assertEqual(result["facts"]["order_id"], "A1001")
+        self.assertTrue(any(step["tool"] == "list_user_orders" for step in result["trace"]))
+
+    def test_multiple_orders_requires_confirmation(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["order_id"] = ""
+        case["current_message"] = "我要退款，帮我看看我的订单。"
+        with app.connect(self.db) as db:
+            extra = dict(app.SEED_ORDERS[0])
+            extra["order_id"] = "A1099"
+            extra["user_id"] = "buyer_001"
+            db.execute("INSERT INTO orders(order_id,user_id,payload_json,state,updated_at) VALUES(?,?,?,?,?)",
+                       ("A1099", "buyer_001", json.dumps(extra, ensure_ascii=False), "none", "2026-11-27T00:00:00+00:00"))
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "need_more_info")
+        self.assertIn("EX-ORDER-AMBIGUOUS", result["decision"]["rules"])
+
+    def test_audit_log_written(self):
+        result = self.run_case(app.DEMO_CASES["quality"])
+        state = app.latest_state(self.db)
+        ids = [row["audit_id"] for row in state["audits"]]
+        self.assertIn(result["audit_id"], ids)
+
+    def test_legacy_log_aliases(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "sample_inputs" / "legacy_log.json"
+        result = self.run_case(json.loads(path.read_text(encoding="utf-8")))
+        self.assertEqual(result["facts"]["order_id"], "A1004")
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+        self.assertEqual(result["facts"]["extractor"], "offline_rules")
+
+    def test_complex_log_sample(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "sample_inputs" / "complex_log.json"
+        result = self.run_case(json.loads(path.read_text(encoding="utf-8")))
+        self.assertEqual(result["decision"]["disposition"], "refund_only")
+        self.assertIn("R02", result["decision"]["rules"])
+        self.assertEqual(len(result["trace"]), 14)
+
+    def test_event_stream_log(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "sample_inputs" / "event_stream_log.json"
+        result = self.run_case(json.loads(path.read_text(encoding="utf-8")))
+        self.assertEqual(result["facts"]["order_id"], "A3000")
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+        self.assertIn("R04", result["decision"]["rules"])
+
+    def test_order_embedded_in_log_is_imported(self):
+        case = dict(app.DEMO_CASES["quality"])
+        case["user_id"] = "buyer_009"
+        case["order_id"] = "A2000"
+        case["orders"] = [{
+            "order_id": "A2000", "user_id": "buyer_009", "paid": True, "payment_status": "paid",
+            "shipment_status": "delivered", "delivered_at": "2026-11-26T10:00:00+08:00",
+            "paid_at": "2026-11-25T10:00:00+08:00",
+            "items": [{"product_id": "P100", "name": "便携咖啡杯", "category": "日用百货", "quantity": 1, "unit_price": 129.9}],
+            "goods_amount": 129.9, "shipping_fee": 0.0, "discount_amount": 0.0, "paid_amount": 129.9,
+            "after_sales_state": "none",
+        }]
+        result = self.run_case(case)
+        self.assertEqual(result["facts"]["order_id"], "A2000")
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+
+    def test_scripted_user_simulator(self):
+        case, meta = app.simulate_user_case("scripted", "quality")
+        self.assertEqual(meta["mode"], "scripted")
+        self.assertTrue(case.get("orders"))
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+
+    def test_reply_guard_blocks_internal_info(self):
+        issues = app.validate_reply("请访问 http://internal.example.com 查看，风险分是80", {}, {})
+        self.assertGreaterEqual(len(issues), 2)
+
+    def test_evidence_text_mismatch_goes_to_human(self):
+        from unittest.mock import patch
+        case = dict(app.DEMO_CASES["quality"])
+        case["evidence"] = {"provided": True, "description": "damage.png", "images": [{"name": "damage.png", "media_type": "image/png"}], "sufficient": True}
+        with patch.object(app, "extract_multimodal", return_value={"used": True, "summary": "图片为纯色背景，画面中未观察商品实物，无破损痕迹。", "source": "vision_model:deepseek-v4.1-flash", "modalities": ["image"]}):
+            result = self.run_case(case)
+        self.assertIn("EX-EVIDENCE-MISMATCH", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+
+    def test_evidence_text_consistent(self):
+        result = app.assess_evidence_consistency(
+            {"current_message": "杯子有裂纹", "evidence": {"provided": True}},
+            {"evidence_description": "裂纹照片", "intent": "quality_issue"},
+            {"summary": "商品杯身有明显裂纹，包装完好。", "source": "vision_model:deepseek-v4.1-flash"},
+        )
+        self.assertEqual(result["status"], "consistent")
+
+    def test_wrong_item_with_unrelated_image_goes_to_inventory_review(self):
+        case = {
+            "user_id": "buyer_003", "order_id": "A1003",
+            "current_message": "我收到的是袜子，根本不是充电器，发错货了。",
+            "conversation_history": [], "merchant_config": {}, "products": [app.PRODUCTS["P400"]],
+            "evidence": {"provided": True, "description": "收到的实物照片", "sufficient": True},
+            "user_risk": {"refund_rate": 0.05, "linked_accounts": 1},
+        }
+        with unittest.mock.patch.object(app, "extract_multimodal", return_value={"used": True, "summary": "图片里是一双黑色袜子。", "source": "vision_model:deepseek-v4.1-flash", "modalities": ["image"]}):
+            result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R11", result["decision"]["rules"])
+        self.assertIn("EX-WRONG-ITEM", result["decision"]["rules"])
+        self.assertIn("库存", result["decision"]["summary"])
+
+    def test_wrong_item_without_evidence_requests_photos(self):
+        case = dict(app.DEMO_CASES["unshipped"])
+        case["order_id"] = "A1003"
+        case["user_id"] = "buyer_003"
+        case["current_message"] = "你们发错货了，我要退款。"
+        case["evidence"] = {"provided": False}
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "need_evidence")
+        self.assertIn("EX-WRONG-ITEM", result["decision"]["rules"])
+
+    def test_coupon_partial_refund_recalculates_threshold(self):
+        case = {
+            "user_id": "buyer_006", "order_id": "A1006",
+            "current_message": "A1006我只想退充电器，杯子保留，商品完好，走七天无理由。",
+            "conversation_history": [], "merchant_config": {}, "products": [app.PRODUCTS["P100"], app.PRODUCTS["P400"]],
+            "evidence": {"provided": False}, "user_risk": {"refund_rate": 0.03, "linked_accounts": 1},
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "return_refund")
+        self.assertIn("R12", result["decision"]["rules"])
+        self.assertEqual(result["decision"]["amount"], 59.0)
+        self.assertTrue(result["decision"]["amount_breakdown"]["coupon_recalculated"])
+
+    def test_warranty_boundary_switches_to_warranty_service(self):
+        case = {
+            "user_id": "buyer_007", "order_id": "A1007",
+            "current_message": "订单A1007的充电器有故障，已经过了很久，但应该还在质保期，请处理。",
+            "conversation_history": [], "merchant_config": {"quality_claim_days": 15, "warranty_days": 365},
+            "products": [app.PRODUCTS["P400"]], "evidence": {"provided": True, "description": "故障视频", "sufficient": True},
+            "user_risk": {"refund_rate": 0.02, "linked_accounts": 1},
+        }
+        result = self.run_case(case)
+        self.assertEqual(result["decision"]["disposition"], "human_review")
+        self.assertIn("R13", result["decision"]["rules"])
+
+    def test_workflow_has_required_node_types(self):
+        node_types = {node["type"] for node in app.WORKFLOW_NODES}
+        self.assertTrue({"code", "tool", "ifelse", "loop", "llm"}.issubset(node_types))
+
+
+if __name__ == "__main__":
+    unittest.main()

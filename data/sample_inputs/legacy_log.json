@@ -1,0 +1,61 @@
+{
+  "_note": "另一种常见日志形态：order 单数、merchant、product 单数、conversation.messages 嵌套、risk 别名。用于验证输入归一化兼容性。",
+  "session_id": "chat-2026-11-27-7788",
+  "channel": "web",
+  "customer": {
+    "user_id": "buyer_004",
+    "nickname": "演示买家004",
+    "member_level": "普通"
+  },
+  "conversation": {
+    "messages": [
+      {"role": "customer", "timestamp": "2026-11-26T19:00:00+08:00", "content": [{"type": "text", "text": "杯子收到就有破损，我要申请售后。"}]},
+      {"role": "agent", "timestamp": "2026-11-26T19:01:00+08:00", "content": [{"type": "text", "text": "请提供商品破损照片。"}]}
+    ]
+  },
+  "current_message": "照片已经上传，杯身有明显裂痕，请尽快处理退款。",
+  "order": {
+    "order_id": "A1004",
+    "user_id": "buyer_004",
+    "created_at": "2026-11-25T09:00:00+08:00",
+    "paid_at": "2026-11-25T09:02:00+08:00",
+    "paid": true,
+    "payment_status": "paid",
+    "shipment_status": "delivered",
+    "delivered_at": "2026-11-26T10:00:00+08:00",
+    "logistics": {"carrier": "演示快递", "tracking_no": "MOCK-1004", "events": [{"time": "2026-11-26T10:00:00+08:00", "status": "已签收"}]},
+    "items": [{"product_id": "P100", "name": "便携咖啡杯", "category": "日用百货", "quantity": 1, "unit_price": 129.9}],
+    "goods_amount": 129.9,
+    "shipping_fee": 0.0,
+    "discount_amount": 0.0,
+    "paid_amount": 129.9,
+    "after_sales_state": "none",
+    "price_protection": {"current_unit_price": 129.9, "eligible_until": "2026-12-10T23:59:59+08:00"}
+  },
+  "merchant": {
+    "merchant_id": "shop_demo_001",
+    "auto_refund_limit": 200,
+    "high_risk_threshold": 70,
+    "quality_claim_days": 15
+  },
+  "product": {
+    "product_id": "P100",
+    "name": "便携咖啡杯",
+    "category": "日用百货",
+    "returnable": true,
+    "unit_price": 129.9
+  },
+  "evidence": {
+    "provided": true,
+    "description": "杯身裂痕照片，已上传",
+    "images": [{"image_id": "IMG-001", "angle": "正面", "source": "user_upload"}],
+    "sufficient": true,
+    "suspected_fabricated": false
+  },
+  "risk": {
+    "refund_rate": 0.12,
+    "linked_accounts": 1,
+    "blacklisted": false,
+    "risk_score": 10
+  }
+}

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>售后智能体 · 客服工作台</title>
+  <link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">售</div>
+      <div>
+        <h1>售后智能体 · 客服工作台</h1>
+        <p>买家视角 · 淘宝客服对话 · 规则 / 知识 / 判别 LLM 协同</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="apiBadge" class="badge gray">模型检测中…</span>
+      <button id="reviewBtn" class="ghost">评审视图</button>
+      <button id="configBtn" class="ghost">配置中心</button>
+      <button id="promptBtn" class="ghost">查看提示词</button>
+      <button id="resetBtn" class="ghost danger">重置演示</button>
+      <a class="ghost link" href="/workflow.html" target="_blank">用户模拟器 / 调试页</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="orders-pane">
+      <div class="pane-head">
+        <div>
+          <h2>订单列表</h2>
+          <span class="subtle">选择一个订单开始售后对话</span>
+        </div>
+        <span id="orderCount" class="count">—</span>
+      </div>
+      <div id="orderList" class="order-list"><p class="empty">加载订单中…</p></div>
+      <div class="simulator-box">
+        <div class="sim-title">用户模拟器</div>
+        <div class="sim-controls">
+          <select id="simMode" aria-label="模拟器模式">
+            <option value="scripted">自定义案例</option>
+            <option value="llm">API 模拟用户</option>
+          </select>
+          <select id="simScenario" aria-label="模拟场景"></select>
+        </div>
+        <button id="simRunBtn" class="ghost sim-run">模拟发送</button>
+        <span id="simStatus" class="run-status"></span>
+      </div>
+      <div class="orders-foot">
+        <span class="dot"></span> 当前为买家模拟视角
+      </div>
+    </aside>
+
+    <section class="chat-pane">
+      <div class="chat-head">
+        <div class="shop-avatar">店</div>
+        <div class="shop-meta">
+          <strong>河套生活小店 · 售后客服</strong>
+          <span><i class="online"></i> 在线 · 平均首响 &lt; 1 秒</span>
+        </div>
+        <div id="activeOrderPill" class="order-pill">未选择订单</div>
+      </div>
+      <div id="orderDetail" class="order-detail hidden"></div>
+      <div id="chatMessages" class="chat-messages">
+        <div class="chat-welcome">
+          <div class="welcome-avatar">店</div>
+          <div class="bubble agent-bubble">
+            <div class="bubble-label">售后客服</div>
+            <div>您好，我是河套生活小店售后助手。请先选择一个订单，然后描述您遇到的问题，我会先核实订单再给出处理方案。</div>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div id="attachmentPreview" class="attachment-preview hidden"></div>
+        <div class="composer-row">
+          <label class="attach-btn" title="发送图片或视频">
+            ＋ 图片/视频
+            <input id="fileInput" type="file" accept="image/*,video/*">
+          </label>
+          <textarea id="messageInput" rows="2" placeholder="以买家身份描述你的售后问题…（可输入订单号、商品问题、诉求）"></textarea>
+          <button id="sendBtn" class="send-btn">发送</button>
+        </div>
+        <div class="composer-hint">
+          <span>按 Enter 发送 · Shift+Enter 换行</span>
+          <span id="chatStatus">买家模拟模式</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <div class="pane-head">
+        <div>
+          <h2>后台判定视图</h2>
+          <span class="subtle">当前对话的最新判定与工作流</span>
+        </div>
+      </div>
+      <div id="thinkingPanel" class="thinking-panel hidden">
+        <div class="thinking-head">判别 LLM · 实时 reasoning</div>
+        <pre id="thinkingText"></pre>
+      </div>
+      <div id="inspectorEmpty" class="empty-state">发送第一条消息后展示判定依据、工具轨迹和自验证结果。</div>
+      <div id="inspectorContent" class="hidden">
+        <div id="decisionCard" class="decision-card"></div>
+        <div class="block">
+          <h3>工作流节点</h3>
+          <div id="workflowList" class="workflow-list"></div>
+        </div>
+        <div class="block">
+          <h3>知识依据</h3>
+          <div id="knowledgeList" class="knowledge-list"></div>
+        </div>
+        <div class="block">
+          <h3>工具轨迹</h3>
+          <div id="miniTrace" class="mini-trace"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="orderDetailModal" class="modal order-modal hidden">
+    <div class="order-sheet">
+      <div class="order-page-head">
+        <div>
+          <div class="breadcrumb">订单列表 <span>/</span> 订单详情</div>
+          <h2 id="detailOrderId">订单详情</h2>
+        </div>
+        <button id="closeOrderDetailBtn" class="ghost">返回工作台</button>
+      </div>
+      <div class="order-hero">
+        <div class="product-gallery">
+          <img id="detailProductImage" alt="商品主图">
+          <div class="thumb-row"><div class="thumb active"><img id="detailThumb" alt="商品缩略图"></div></div>
+        </div>
+        <div class="product-summary">
+          <div class="detail-status-row">
+            <span id="detailStatusBadge" class="detail-status">订单状态</span>
+            <span id="detailOrderNo" class="detail-order-no"></span>
+          </div>
+          <h1 id="detailProductName">商品名称</h1>
+          <div class="detail-price-row"><span id="detailPrice" class="detail-price">¥0.00</span><span id="detailQty" class="detail-qty"></span></div>
+          <div id="detailAttrs" class="detail-attrs"></div>
+          <div class="detail-buyer">
+            <div class="detail-section-title">收货信息</div>
+            <div id="detailBuyer"></div>
+          </div>
+          <div class="detail-actions">
+            <button id="detailChatBtn" class="primary">进入售后对话</button>
+            <button id="detailCloseBtn" class="ghost">关闭</button>
+          </div>
+        </div>
+      </div>
+      <div class="detail-tabs">
+        <button class="detail-tab active" data-order-tab="order">订单信息</button>
+        <button class="detail-tab" data-order-tab="logistics">物流轨迹</button>
+        <button class="detail-tab" data-order-tab="after_sales">售后记录</button>
+      </div>
+      <div id="detailTabContent" class="detail-tab-content"></div>
+    </div>
+  </div>
+
+  <div id="configModal" class="modal hidden">
+    <div class="modal-card config-card">
+      <div class="modal-head">
+        <div>
+          <h2>配置中心 · 知识 / SOP / 提示词</h2>
+          <p class="subtle">服务者维护通道 · 支持草稿、灰度比例和全量发布</p>
+        </div>
+        <button id="closeConfigBtn" class="ghost">关闭</button>
+      </div>
+      <div class="prompt-tabs config-tabs">
+        <button class="config-tab active" data-config-kind="service_sop">服务策略 SOP</button>
+        <button class="config-tab" data-config-kind="industry_knowledge">行业知识</button>
+        <button class="config-tab" data-config-kind="prompt">提示词</button>
+      </div>
+      <div class="config-meta">
+        <label>状态
+          <select id="configStatus">
+            <option value="draft">草稿</option>
+            <option value="gray">灰度</option>
+            <option value="active">全量</option>
+          </select>
+        </label>
+        <label>灰度比例 <input id="configGray" type="number" min="0" max="100" value="10">%</label>
+        <label id="configPromptNameWrap" class="hidden">提示词
+          <select id="configPromptName">
+            <option value="judge_system">判别 LLM</option>
+            <option value="reply_system">回复生成</option>
+            <option value="extraction_system">事实抽取</option>
+            <option value="multimodal_system">多模态理解</option>
+            <option value="user_simulator_system">用户模拟器</option>
+          </select>
+        </label>
+        <button id="configSaveBtn" class="primary">保存版本</button>
+        <span id="configStatusText" class="run-status"></span>
+      </div>
+      <textarea id="configEditor" class="config-editor" spellcheck="false"></textarea>
+      <div class="config-versions-title">版本记录</div>
+      <pre id="configVersions" class="config-versions"></pre>
+    </div>
+  </div>
+
+  <div id="promptModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>智能体提示词</h2>
+        <button id="closePromptBtn" class="ghost">关闭</button>
+      </div>
+      <div class="prompt-tabs">
+        <button class="prompt-tab active" data-prompt="judge_system_preview">判别 LLM</button>
+        <button class="prompt-tab" data-prompt="extraction_system">事实抽取</button>
+        <button class="prompt-tab" data-prompt="reply_system">回复生成</button>
+        <button class="prompt-tab" data-prompt="multimodal_system">多模态理解</button>
+        <button class="prompt-tab" data-prompt="user_simulator_system">用户模拟器</button>
+      </div>
+      <pre id="promptText" class="prompt-text"></pre>
+      <p class="modal-note">提示词集中维护在 <code>prompts.py</code>，判别 LLM 的 system prompt 会在运行时注入平台规则、商家 QA 和行业知识。</p>
+    </div>
+  </div>
+
+  <div id="reviewModal" class="modal hidden">
+    <div class="modal-card review-card">
+      <div class="modal-head">
+        <div>
+          <h2>评审视图 · 问题—方案—结果</h2>
+          <p class="subtle">规则、异常分支、知识依据、工作流节点与评测指标</p>
+        </div>
+        <button id="closeReviewBtn" class="ghost">关闭</button>
+      </div>
+      <div id="reviewMetrics" class="review-metrics"></div>
+      <div class="prompt-tabs review-tabs">
+        <button class="review-tab active" data-review="rules">规则表</button>
+        <button class="review-tab" data-review="exceptions">异常分支</button>
+        <button class="review-tab" data-review="workflow">工作流</button>
+        <button class="review-tab" data-review="knowledge">知识依据</button>
+      </div>
+      <div id="reviewBody" class="review-body"></div>
+    </div>
+  </div>
+
+  <script src="/dashboard.js"></script>
+</body>
+</html>

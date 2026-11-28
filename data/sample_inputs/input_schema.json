@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "售后日志输入",
+  "type": "object",
+  "required": ["current_message"],
+  "properties": {
+    "conversation_id": {"type": "string"},
+    "session_id": {"type": "string", "description": "conversation_id 的别名"},
+    "channel": {"type": "string"},
+    "user_id": {"type": "string", "description": "下单账号标识；若日志只有一个订单，可从订单 user_id 自动推导"},
+    "user_profile": {
+      "type": "object",
+      "properties": {
+        "nickname": {"type": "string"},
+        "account_age_days": {"type": "integer"},
+        "vip_level": {"type": "string"}
+      }
+    },
+    "current_message": {"type": "string"},
+    "message_id": {"type": "string", "description": "当前用户消息 ID，用于回复引用"},
+    "interrupted": {"type": "boolean", "description": "上一次回复是否被用户打断"},
+    "conversation_history": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string"},
+          {
+            "type": "object",
+            "required": ["role"],
+            "properties": {
+              "role": {"type": "string"},
+              "content": {
+                "oneOf": [
+                  {"type": "string"},
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {"type": {"type": "string"}, "text": {"type": "string"}}
+                    }
+                  }
+                ]
+              },
+              "timestamp": {"type": "string"},
+              "channel": {"type": "string"}
+            }
+          }
+        ]
+      }
+    },
+    "orders": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/order"}
+    },
+    "order": {"$ref": "#/$defs/order", "description": "单数别名"},
+    "merchant_config": {"$ref": "#/$defs/merchant"},
+    "merchant": {"$ref": "#/$defs/merchant", "description": "别名"},
+    "products": {"type": "array", "items": {"$ref": "#/$defs/product"}},
+    "product": {"$ref": "#/$defs/product", "description": "单数别名"},
+    "knowledge_base": {
+      "type": "object",
+      "description": "判定依据：平台规则 / 商家 QA / 行业知识；缺省时使用内置演示知识库",
+      "properties": {
+        "platform_rules": {"type": "array", "items": {"type": "object"}},
+        "merchant_qa": {"type": "array", "items": {"type": "object"}},
+        "industry_knowledge": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "provided": {"type": "boolean"},
+        "description": {"type": ["string", "null"]},
+        "images": {"type": "array", "items": {"type": "object"}},
+        "sufficient": {"type": "boolean"},
+        "suspected_fabricated": {"type": "boolean"}
+      }
+    },
+    "user_risk": {"$ref": "#/$defs/risk"},
+    "risk": {"$ref": "#/$defs/risk", "description": "别名"},
+    "simulation": {
+      "type": "object",
+      "properties": {"fail_tools": {"type": "array", "items": {"type": "string"}}}
+    },
+    "events": {
+      "type": "array",
+      "description": "事件流日志；支持 user_message/order_snapshot/merchant_config/product_catalog/risk_signal/evidence_upload 等事件类型",
+      "items": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string"}, "timestamp": {"type": "string"}, "payload": {"type": "object"}}}
+    }
+  },
+  "$defs": {
+    "order": {
+      "type": "object",
+      "required": ["order_id", "user_id"],
+      "properties": {
+        "order_id": {"type": "string"},
+        "user_id": {"type": "string"},
+        "created_at": {"type": "string"},
+        "paid_at": {"type": "string"},
+        "paid": {"type": "boolean"},
+        "payment_status": {"enum": ["paid", "unpaid", "refunded"]},
+        "shipment_status": {"enum": ["not_shipped", "unshipped", "shipped", "delivered", "returned"]},
+        "delivered_at": {"type": ["string", "null"]},
+        "logistics": {
+          "type": "object",
+          "properties": {
+            "carrier": {"type": ["string", "null"]},
+            "tracking_no": {"type": ["string", "null"]},
+            "events": {"type": "array", "items": {"type": "object"}}
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["product_id"],
+            "properties": {
+              "product_id": {"type": "string"},
+              "name": {"type": "string"},
+              "category": {"type": "string"},
+              "quantity": {"type": "integer", "minimum": 1},
+              "unit_price": {"type": "number", "minimum": 0}
+            }
+          }
+        },
+        "goods_amount": {"type": "number", "minimum": 0},
+        "shipping_fee": {"type": "number", "minimum": 0},
+        "discount_amount": {"type": "number", "minimum": 0},
+        "paid_amount": {"type": "number", "minimum": 0},
+        "after_sales_state": {"type": "string"},
+        "price_protection": {
+          "type": "object",
+          "properties": {
+            "current_unit_price": {"type": "number"},
+            "eligible_until": {"type": "string"}
+          }
+        }
+      }
+    },
+    "merchant": {
+      "type": "object",
+      "properties": {
+        "merchant_id": {"type": "string"},
+        "merchant_name": {"type": "string"},
+        "auto_refund_limit": {"type": "number", "minimum": 0},
+        "high_risk_threshold": {"type": "integer", "minimum": 0, "maximum": 100},
+        "quality_claim_days": {"type": "integer", "minimum": 0},
+        "price_protection_days": {"type": "integer", "minimum": 0},
+        "allow_auto_quality_refund": {"type": "boolean"},
+        "policy_version": {"type": "string"}
+      }
+    },
+    "product": {
+      "type": "object",
+      "required": ["product_id"],
+      "properties": {
+        "product_id": {"type": "string"},
+        "name": {"type": "string"},
+        "category": {"type": "string"},
+        "returnable": {"type": "boolean"},
+        "unit_price": {"type": "number", "minimum": 0},
+        "attributes": {"type": "object"}
+      }
+    },
+    "risk": {
+      "type": "object",
+      "properties": {
+        "refund_rate": {"type": "number", "minimum": 0, "maximum": 1},
+        "linked_accounts": {"type": "integer", "minimum": 1},
+        "blacklisted": {"type": "boolean"},
+        "risk_score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "recent_refund_count_30d": {"type": "integer", "minimum": 0},
+        "same_address_accounts": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

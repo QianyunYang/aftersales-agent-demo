@@ -1,0 +1,123 @@
+{
+  "_note": "复杂售后日志示例：订单、历史对话、商家配置、商品信息、用户画像、凭证与风控信号。可直接粘贴到 demo 的输入框运行。",
+  "conversation_id": "conv-2026-11-27-0001",
+  "channel": "store_chat",
+  "user_id": "buyer_001",
+  "user_profile": {
+    "nickname": "演示买家001",
+    "account_age_days": 420,
+    "vip_level": "普通会员",
+    "phone_tail": "8801"
+  },
+  "current_message": "你好，订单 A1001 到现在还没发货，我不想要了，麻烦帮我全额退款。",
+  "conversation_history": [
+    {
+      "timestamp": "2026-11-25T09:00:12+08:00",
+      "role": "user",
+      "channel": "store_chat",
+      "content": "请问这个咖啡杯有现货吗？"
+    },
+    {
+      "timestamp": "2026-11-25T09:01:03+08:00",
+      "role": "assistant",
+      "channel": "store_chat",
+      "content": "有现货的，拍下后 48 小时内发出。"
+    },
+    {
+      "timestamp": "2026-11-26T20:15:44+08:00",
+      "role": "user",
+      "channel": "store_chat",
+      "content": "已经一天多了还没看到发货信息。"
+    },
+    {
+      "timestamp": "2026-11-26T20:16:10+08:00",
+      "role": "system",
+      "channel": "store_chat",
+      "content": "订单状态快照：已付款，未发货。"
+    }
+  ],
+  "orders": [
+    {
+      "order_id": "A1001",
+      "user_id": "buyer_001",
+      "created_at": "2026-11-25T09:00:00+08:00",
+      "paid_at": "2026-11-25T09:02:00+08:00",
+      "paid": true,
+      "payment_status": "paid",
+      "shipment_status": "not_shipped",
+      "delivered_at": null,
+      "logistics": {
+        "carrier": null,
+        "tracking_no": null,
+        "events": []
+      },
+      "items": [
+        {"product_id": "P100", "name": "便携咖啡杯", "category": "日用百货", "quantity": 1, "unit_price": 129.9}
+      ],
+      "goods_amount": 129.9,
+      "shipping_fee": 0.0,
+      "discount_amount": 0.0,
+      "paid_amount": 129.9,
+      "after_sales_state": "none",
+      "price_protection": {"current_unit_price": 119.9, "eligible_until": "2026-12-10T23:59:59+08:00"}
+    }
+  ],
+  "merchant_config": {
+    "merchant_id": "shop_demo_001",
+    "merchant_name": "河套生活小店（演示）",
+    "auto_refund_limit": 200,
+    "high_risk_threshold": 70,
+    "quality_claim_days": 15,
+    "price_protection_days": 15,
+    "allow_auto_quality_refund": true,
+    "policy_version": "demo-policy-2026.11",
+    "authorization_tiers": [
+      {"max_amount": 200, "action": "auto_approve", "requires_human": false},
+      {"max_amount": 2000, "action": "human_review", "requires_human": true}
+    ]
+  },
+  "products": [
+    {
+      "product_id": "P100",
+      "name": "便携咖啡杯",
+      "category": "日用百货",
+      "returnable": true,
+      "unit_price": 129.9,
+      "attributes": {"material": "304不锈钢", "capacity_ml": 350, "customized": false}
+    }
+  ],
+  "knowledge_base": {
+    "merchant_qa": [
+      {
+        "id": "MQ-SHOP-001",
+        "question": "买家下单后超过48小时未发货要求退款怎么处理？",
+        "tags": ["未发货", "退款", "超时"],
+        "answer": "核实订单确为已付款未发货后，按未发货退款处理，可全额退实付金额；如已进入打包环节，先转人工确认能否拦截。"
+      }
+    ],
+    "industry_knowledge": [
+      {
+        "id": "IK-SHOP-001",
+        "title": "大促期间未发货咨询的处理经验",
+        "tags": ["大促", "未发货", "时效"],
+        "source_cases": 6,
+        "summary": "大促期间物流时效波动较大，先给出明确的核查和退款路径，避免承诺具体发货时间；不要在未核实订单前直接说可以退款。"
+      }
+    ]
+  },
+  "evidence": {
+    "provided": false,
+    "description": null,
+    "images": [],
+    "source": null
+  },
+  "user_risk": {
+    "refund_rate": 0.08,
+    "linked_accounts": 1,
+    "blacklisted": false,
+    "risk_score": 8,
+    "recent_refund_count_30d": 1,
+    "same_address_accounts": 1
+  },
+  "simulation": {}
+}

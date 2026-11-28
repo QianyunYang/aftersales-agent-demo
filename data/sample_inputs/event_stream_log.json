@@ -1,0 +1,60 @@
+{
+  "_note": "事件流式复杂日志：messages / order_snapshot / merchant_config / product_catalog / risk_signal / evidence 分开记录，由 normalize_case 自动装配。",
+  "session_id": "event-stream-2026-11-27-01",
+  "channel": "app",
+  "events": [
+    {
+      "timestamp": "2026-11-27T09:00:00+08:00",
+      "type": "user_message",
+      "payload": {"role": "user", "content": "你好，我买的咖啡杯有裂痕。"}
+    },
+    {
+      "timestamp": "2026-11-27T09:01:00+08:00",
+      "type": "order_snapshot",
+      "payload": {
+        "order_id": "A3000",
+        "user_id": "buyer_010",
+        "created_at": "2026-11-25T09:00:00+08:00",
+        "paid_at": "2026-11-25T09:02:00+08:00",
+        "paid": true,
+        "payment_status": "paid",
+        "shipment_status": "delivered",
+        "delivered_at": "2026-11-26T12:00:00+08:00",
+        "logistics": {"carrier": "演示快递", "tracking_no": "MOCK-3000", "events": [{"time": "2026-11-26T12:00:00+08:00", "status": "已签收"}]},
+        "items": [{"product_id": "P100", "name": "便携咖啡杯", "category": "日用百货", "quantity": 1, "unit_price": 129.9}],
+        "goods_amount": 129.9,
+        "shipping_fee": 0.0,
+        "discount_amount": 0.0,
+        "paid_amount": 129.9,
+        "after_sales_state": "none",
+        "price_protection": {"current_unit_price": 119.9, "eligible_until": "2026-12-10T23:59:59+08:00"}
+      }
+    },
+    {
+      "timestamp": "2026-11-27T09:01:05+08:00",
+      "type": "merchant_config",
+      "payload": {"merchant_id": "shop_demo_001", "auto_refund_limit": 200, "high_risk_threshold": 70, "quality_claim_days": 15}
+    },
+    {
+      "timestamp": "2026-11-27T09:01:08+08:00",
+      "type": "product_catalog",
+      "payload": [{"product_id": "P100", "name": "便携咖啡杯", "category": "日用百货", "returnable": true, "unit_price": 129.9}]
+    },
+    {
+      "timestamp": "2026-11-27T09:02:00+08:00",
+      "type": "risk_signal",
+      "payload": {"refund_rate": 0.1, "linked_accounts": 1, "blacklisted": false, "risk_score": 5}
+    },
+    {
+      "timestamp": "2026-11-27T09:03:00+08:00",
+      "type": "user_message",
+      "payload": {"role": "user", "content": "照片已经上传，杯身有明显裂痕，请处理质量问题售后。"}
+    },
+    {
+      "timestamp": "2026-11-27T09:03:10+08:00",
+      "type": "evidence_upload",
+      "payload": {"provided": true, "description": "杯身裂痕照片，已上传", "sufficient": true, "suspected_fabricated": false}
+    }
+  ],
+  "current_message": "麻烦尽快帮我处理退货退款。"
+}

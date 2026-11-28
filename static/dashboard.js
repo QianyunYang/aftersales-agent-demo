@@ -1,0 +1,545 @@
+const $ = (selector) => document.querySelector(selector);
+const DISPOSITION = {
+  refund_only: ['仅退款（模拟通过）', 'ok'],
+  return_refund: ['退货退款（待退回）', 'ok'],
+  price_difference_refund: ['价保差额退款（模拟通过）', 'ok'],
+  human_review: ['转人工复核', 'warn'],
+  need_more_info: ['需要补充信息', 'warn'],
+  need_evidence: ['需要补充凭证', 'warn'],
+  not_eligible: ['不符合自动退赔', 'bad'],
+  not_found: ['订单未核实', 'bad'],
+  existing_case: ['已有售后处理中', 'warn'],
+};
+const STATUS_LABEL = {
+  not_shipped: '未发货', unshipped: '未发货', shipped: '已发货', delivered: '已签收', returned: '已退回',
+  none: '无售后', simulated_refund_approved: '退款已登记', return_refund_pending: '退货待处理',
+  manual_review: '人工处理中', awaiting_evidence: '待补凭证', awaiting_information: '待补充信息', closed_no_refund: '已关闭',
+};
+let currentSessionId = null;
+let currentOrderId = null;
+let pendingFile = null;
+let pollTimer = null;
+let promptData = null;
+const CHAT_STORE_PREFIX = 'aftersales-chat:';
+
+function clearStoredSessions() {
+  try {
+    Object.keys(sessionStorage).filter((key) => key.startsWith(CHAT_STORE_PREFIX)).forEach((key) => sessionStorage.removeItem(key));
+  } catch {}
+}
+
+function storedSession(orderId) {
+  try { return sessionStorage.getItem(CHAT_STORE_PREFIX + orderId); } catch { return null; }
+}
+
+function rememberSession(orderId, sessionId) {
+  try { sessionStorage.setItem(CHAT_STORE_PREFIX + orderId, sessionId); } catch {}
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function pretty(value) { try { return JSON.stringify(value, null, 2); } catch { return String(value); } }
+async function api(path, options = {}) {
+  const response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const data = await response.json().catch(() => ({ error: '响应不是合法 JSON' }));
+  if (!response.ok) throw new Error(data.error || data.detail || `HTTP ${response.status}`);
+  return data;
+}
+
+async function loadApiStatus() {
+  try {
+    const data = await api('/api/state');
+    const badge = $('#apiBadge');
+    if (data.api.configured) {
+      badge.className = 'badge green'; badge.textContent = `模型已接入 · ${data.api.model}`;
+    } else {
+      badge.className = 'badge amber'; badge.textContent = '离线规则模式 · 未配置 API Key';
+    }
+  } catch { $('#apiBadge').className = 'badge gray'; $('#apiBadge').textContent = '状态未知'; }
+}
+
+async function loadOrders() {
+  const data = await api('/api/orders');
+  const orders = data.orders || [];
+  $('#orderCount').textContent = orders.length;
+  const list = $('#orderList');
+  if (!orders.length) { list.innerHTML = '<p class="empty">暂无订单</p>'; return orders; }
+  list.innerHTML = orders.map((order) => `
+    <div class="order-card ${order.order_id === currentOrderId ? 'active' : ''}" data-order-id="${esc(order.order_id)}">
+      <div class="order-thumb">${order.product_image ? `<img src="${esc(order.product_image)}" alt="${esc(order.product_name)}">` : '<span>商品</span>'}</div>
+      <div class="order-body">
+        <div class="order-topline">
+          <span class="oid">${esc(order.order_id)}</span>
+          <span class="amount">¥${Number(order.paid_amount || 0).toFixed(2)}</span>
+        </div>
+        <div class="product">${esc(order.product_name)} × ${esc(order.quantity)}</div>
+        <div class="buyer-line">买家：${esc(order.buyer_name || order.user_id)} · ${esc(order.buyer_phone || '')}</div>
+        <div class="meta">
+          <span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span>
+          <span>${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+  list.querySelectorAll('.order-card').forEach((card) => {
+    card.addEventListener('click', () => openOrderDetail(card.dataset.orderId));
+  });
+  return orders;
+}
+
+async function loadSimulatorScenarios() {
+  try {
+    const data = await api('/api/simulator/scenarios');
+    const select = $('#simScenario');
+    Object.entries(data.scenarios || {}).forEach(([key, scenario]) => {
+      const option = document.createElement('option');
+      option.value = key;
+      option.textContent = scenario.label || key;
+      select.appendChild(option);
+    });
+  } catch (err) {
+    $('#simStatus').textContent = '场景加载失败：' + err.message;
+  }
+}
+
+async function runDashboardSimulation() {
+  const btn = $('#simRunBtn');
+  btn.disabled = true;
+  $('#simStatus').textContent = '模拟器中…';
+  try {
+    const data = await api('/api/chat/simulate', { method: 'POST', body: JSON.stringify({ mode: $('#simMode').value, scenario: $('#simScenario').value }) });
+    currentSessionId = data.session.session_id;
+    currentOrderId = data.session.order.order_id;
+    rememberSession(currentOrderId, currentSessionId);
+    await loadOrders();
+    renderChat(data.session);
+    $('#simStatus').textContent = data.simulator.warnings && data.simulator.warnings.length ? data.simulator.warnings.join('；') : '已发送模拟消息';
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    pollTimer = setTimeout(refreshChat, 700);
+  } catch (err) {
+    $('#simStatus').textContent = '模拟失败：' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+let currentDetailOrderId = null;
+let currentOrderDetail = null;
+
+async function openOrderDetail(orderId) {
+  try {
+    const detail = await api('/api/order_detail?order_id=' + encodeURIComponent(orderId));
+    currentDetailOrderId = orderId;
+    currentOrderDetail = detail;
+    const order = detail.order;
+    const product = detail.product || {};
+    $('#detailOrderId').textContent = `订单详情 · ${order.order_id}`;
+    $('#detailProductImage').src = order.product_image || product.image || '';
+    $('#detailThumb').src = order.product_image || product.image || '';
+    $('#detailProductName').textContent = order.product_name || product.name || '商品';
+    $('#detailStatusBadge').textContent = STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后';
+    $('#detailOrderNo').textContent = `订单号：${order.order_id}`;
+    $('#detailPrice').textContent = Number(order.paid_amount || 0).toFixed(2);
+    $('#detailQty').textContent = `数量 × ${(order.items && order.items[0] && order.items[0].quantity) || 1}`;
+    const attrs = order.product_attributes || product.attributes || {};
+    $('#detailAttrs').innerHTML = Object.entries(attrs).map(([key, value]) => `<div>${esc(key)}<b>${esc(value)}</b></div>`).join('') || '<div>商品属性：标准款</div>';
+    $('#detailBuyer').innerHTML = `<div>${esc(order.buyer_name || '买家')} · ${esc(order.buyer_phone || '')}</div><div>${esc(order.buyer_address || '')}</div>`;
+    renderOrderDetailTab('order');
+    $('#orderDetailModal').classList.remove('hidden');
+  } catch (err) {
+    alert('订单详情加载失败：' + err.message);
+  }
+}
+
+function renderOrderDetailTab(tab) {
+  const detail = currentOrderDetail;
+  if (!detail) return;
+  document.querySelectorAll('.detail-tab').forEach((el) => el.classList.toggle('active', el.dataset.orderTab === tab));
+  const order = detail.order;
+  const body = $('#detailTabContent');
+  if (tab === 'order') {
+    const items = order.items || [];
+    body.innerHTML = `<div class="detail-info-grid">
+      <div class="detail-info-item"><span>订单编号</span><span>${esc(order.order_id)}</span></div>
+      <div class="detail-info-item"><span>支付状态</span><span>${order.payment_status === 'paid' ? '已付款' : esc(order.payment_status || '未付款')}</span></div>
+      <div class="detail-info-item"><span>下单时间</span><span>${esc((order.created_at || '').replace('T', ' ').slice(0, 19))}</span></div>
+      <div class="detail-info-item"><span>付款时间</span><span>${esc((order.paid_at || '').replace('T', ' ').slice(0, 19))}</span></div>
+      <div class="detail-info-item"><span>商品金额</span><span>¥${Number(order.goods_amount || 0).toFixed(2)}</span></div>
+      <div class="detail-info-item"><span>运费</span><span>¥${Number(order.shipping_fee || 0).toFixed(2)}</span></div>
+      <div class="detail-info-item"><span>优惠</span><span>-¥${Number(order.discount_amount || 0).toFixed(2)}</span></div>
+      <div class="detail-info-item"><span>实付金额</span><span>¥${Number(order.paid_amount || 0).toFixed(2)}</span></div>
+    </div><div class="detail-section-title" style="margin-top:14px">商品明细</div>${items.map((item) => `<div class="detail-info-item"><span>${esc(item.name || '商品')}</span><span>× ${esc(item.quantity || 1)} · ¥${Number(item.unit_price || 0).toFixed(2)}</span></div>`).join('')}`;
+  } else if (tab === 'logistics') {
+    const events = (detail.timeline || []).filter((e) => e.state === 'logistics');
+    body.innerHTML = events.length ? `<div class="detail-timeline">${events.map((e) => `<div class="timeline-item"><span class="timeline-time">${esc((e.time || '').replace('T', ' ').slice(0, 19))}</span><span class="timeline-label">${esc(e.label)}</span></div>`).join('')}</div>` : '<div class="detail-empty">暂无物流轨迹</div>';
+  } else {
+    body.innerHTML = (detail.tickets || []).length ? `${detail.tickets.map((t) => `<div class="detail-info-item"><span>${esc(t.ticket_id)}</span><span>${esc(t.disposition)} · ${esc(t.status)} · ${t.amount != null ? '¥' + Number(t.amount).toFixed(2) : '无金额'}</span></div>`).join('')}` : '<div class="detail-empty">暂无售后记录</div>';
+  }
+}
+
+async function openOrder(orderId) {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  currentOrderId = orderId;
+  await loadOrders();
+  // Reuse the conversation for this order while switching orders in the same page load.
+  const savedSession = storedSession(orderId);
+  if (savedSession) {
+    try {
+      const state = await api('/api/chat/state?session_id=' + encodeURIComponent(savedSession));
+      currentSessionId = savedSession;
+      renderChat(state);
+      if (state.busy) pollTimer = setTimeout(refreshChat, 700);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    } catch {
+      try { sessionStorage.removeItem(CHAT_STORE_PREFIX + orderId); } catch {}
+    }
+  }
+  const data = await api('/api/chat/session', { method: 'POST', body: JSON.stringify({ order_id: orderId }) });
+  currentSessionId = data.session_id;
+  rememberSession(orderId, data.session_id);
+  $('#activeOrderPill').textContent = `${data.order.order_id} · ${data.order.buyer_name || '买家'} · ¥${Number(data.order.paid_amount).toFixed(2)} · ${STATUS_LABEL[data.order.shipment_status] || data.order.shipment_status || ''} · ${STATUS_LABEL[data.order.after_sales_state] || data.order.after_sales_state || '无售后'}`;
+  renderChat(data);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function refreshChat() {
+  if (!currentSessionId) return;
+  try {
+    const data = await api('/api/chat/state?session_id=' + encodeURIComponent(currentSessionId));
+    renderChat(data);
+    if (data.busy) {
+      pollTimer = setTimeout(refreshChat, 700);
+    } else {
+      pollTimer = null;
+    }
+  } catch (err) {
+    $('#chatStatus').textContent = '状态刷新失败：' + err.message;
+  }
+}
+
+function attachmentHtml(attachment) {
+  const url = attachment.url || '';
+  const type = attachment.media_type || '';
+  if (type.startsWith('image/')) return `<a href="${esc(url)}" target="_blank"><img src="${esc(url)}" alt="${esc(attachment.name || '图片')}"></a>`;
+  if (type.startsWith('video/')) return `<video src="${esc(url)}" controls preload="metadata"></video>`;
+  return `<a href="${esc(url)}" target="_blank">${esc(attachment.name || '附件')}</a>`;
+}
+
+function renderChat(state) {
+  const messages = state.messages || [];
+  const container = $('#chatMessages');
+  const orderDetail = $('#orderDetail');
+  if (state.order) {
+    const order = state.order;
+    $('#activeOrderPill').textContent = `${order.order_id} · ${order.buyer_name || '买家'} · ¥${Number(order.paid_amount || 0).toFixed(2)} · ${STATUS_LABEL[order.shipment_status] || order.shipment_status || ''} · ${STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后'}`;
+  }
+  if (state.order) {
+    const order = state.order;
+    orderDetail.classList.remove('hidden');
+    orderDetail.innerHTML = `
+      ${order.product_image ? `<img src="${esc(order.product_image)}" alt="${esc(order.product_name || '商品')}">` : ''}
+      <div class="detail-main">
+        <strong>${esc(order.product_name || '商品')} × ${esc((order.items && order.items[0] && order.items[0].quantity) || 1)} · ¥${Number(order.paid_amount || 0).toFixed(2)}</strong>
+        <div>买家：${esc(order.buyer_name || '')} · ${esc(order.buyer_address || '')}</div>
+        <div>付款：${order.payment_status === 'paid' ? '已付款' : esc(order.payment_status || '未付款')}${order.paid_at ? ' · ' + esc(order.paid_at.replace('T', ' ').slice(0, 16)) : ''} · 下单 ${esc((order.created_at || '').replace('T',' ').slice(0,16))}</div>
+        <div class="detail-tags"><span class="order-state">${esc(STATUS_LABEL[order.shipment_status] || order.shipment_status || '')}</span><span class="order-state">${esc(STATUS_LABEL[order.after_sales_state] || order.after_sales_state || '无售后')}</span></div>
+      </div>`;
+  } else {
+    orderDetail.classList.add('hidden');
+  }
+  const welcome = messages.length ? '' : `
+    <div class="chat-welcome">
+      <div class="welcome-avatar">店</div>
+      <div class="bubble agent-bubble">
+        <div class="bubble-label">售后客服</div>
+        <div>您好，我是河套生活小店售后助手，已收到您的消息。请描述您遇到的问题，我会先核实订单再给出处理方案。</div>
+      </div>
+    </div>`;
+  const rows = messages.map((message) => {
+    const isBuyer = message.role === 'buyer';
+    const attachments = (message.attachments || []).map(attachmentHtml).join('');
+    const quote = (!isBuyer && message.reply_to && message.reply_to.content)
+      ? `<div class="quote">引用买家：“${esc(message.reply_to.content)}”</div>` : '';
+    return `
+      <div class="message-row ${isBuyer ? 'buyer-row' : ''}">
+        <div class="avatar ${isBuyer ? 'buyer' : 'agent'}">${isBuyer ? '买' : '客'}</div>
+        <div class="bubble ${isBuyer ? 'buyer-bubble' : 'agent-bubble'}">
+          <div class="bubble-label">${isBuyer ? '买家（你）' : '售后客服'}</div>
+          ${quote}${esc(message.text || '').replace(/\n/g, '<br>')}
+          ${attachments ? `<div class="attachment-grid">${attachments}</div>` : ''}
+          <div class="message-time">${esc((message.created_at || '').replace('T', ' ').slice(0, 19))}</div>
+        </div>
+      </div>`;
+  }).join('');
+  const typing = state.busy ? `
+    <div class="message-row typing-row">
+      <div class="avatar agent">客</div>
+      <div class="bubble agent-bubble"><div class="bubble-label">售后客服</div>客服正在输入<span class="typing-dots">…</span><div class="message-time">${esc(state.typing || '正在核实订单、检索规则和生成回复…')}</div></div>
+    </div>` : '';
+  container.innerHTML = welcome + rows + typing;
+  container.scrollTop = container.scrollHeight;
+  $('#chatStatus').textContent = state.busy ? '客服正在处理 · 您可以继续补充信息' : '买家模拟模式 · 已选择订单';
+  const thinkingPanel = $('#thinkingPanel');
+  if (state.busy && state.thinking_text) {
+    thinkingPanel.classList.remove('hidden');
+    $('#thinkingText').textContent = state.thinking_text;
+    $('#thinkingText').scrollTop = $('#thinkingText').scrollHeight;
+  } else if (!state.busy) {
+    thinkingPanel.classList.add('hidden');
+    $('#thinkingText').textContent = '';
+  }
+  const lastAgentWithMeta = [...messages].reverse().find((m) => m.role === 'agent' && m.meta && m.meta.decision);
+  if (state.last_result) renderInspector(state.last_result);
+  else if (lastAgentWithMeta) renderInspector(lastAgentWithMeta.meta);
+  else { $('#inspectorEmpty').classList.remove('hidden'); $('#inspectorContent').classList.add('hidden'); }
+}
+
+function renderInspector(result) {
+  const decision = result.decision || result || {};
+  const [label, tone] = DISPOSITION[decision.disposition] || [decision.disposition || '未知', 'warn'];
+  $('#inspectorEmpty').classList.add('hidden');
+  $('#inspectorContent').classList.remove('hidden');
+  const amount = decision.amount != null ? `¥${Number(decision.amount).toFixed(2)}` : '';
+  const rules = (decision.rules || []).map((r) => `<span class="pill">${esc(r)}</span>`).join('');
+  const selfCheck = result.self_check || decision.self_check || { ok: true, issues: [] };
+  const judgeMode = decision.judge_mode || 'rule_only';
+  const facts = result.facts || {};
+  const evidenceText = facts.evidence_required ? (facts.has_evidence ? '已提供' : '待补充') : '不适用';
+  const consistency = facts.evidence_consistency || {};
+  const consistencyPill = consistency.status === 'conflict' ? '<span class="pill bad">图文不一致</span>' : consistency.status === 'consistent' ? '<span class="pill ok">图文一致</span>' : consistency.status === 'uncertain' ? '<span class="pill warn">图文待核</span>' : '';
+  const completeness = `<span class="pill ${facts.has_issue ? 'ok' : 'warn'}">问题要素 ${facts.has_issue ? '已获取' : '待补充'}</span><span class="pill ${facts.has_evidence || !facts.evidence_required ? 'ok' : 'warn'}">证据要素 ${evidenceText}</span>${consistencyPill}`;
+  const timings = decision.timings_ms || {};
+  const timingPill = timings.judge_ms ? `<span class="pill">判别 ${Math.round(timings.judge_ms)}ms</span>` : '';
+  const totalPill = timings.total_ms ? `<span class="pill">总耗时 ${Math.round(timings.total_ms)}ms</span>` : '';
+  const amountCheck = decision.amount_check || {};
+  const amountPill = amountCheck.ok === false ? '<span class="pill bad">金额双算已修正</span>' : (amountCheck.expected != null ? '<span class="pill ok">金额双算一致</span>' : '');
+  const externalRisk = decision.risk_engine || {};
+  const riskPill = externalRisk.available ? `<span class="pill ${externalRisk.risk_level === 'high' ? 'bad' : externalRisk.risk_level === 'mid' ? 'warn' : 'ok'}">独立风控 ${esc(externalRisk.risk_level || 'low')}</span>` : '';
+  $('#decisionCard').innerHTML = `
+    <div class="top">
+      <span class="decision-tag">${esc(judgeMode === 'llm' ? 'LLM 判定' : judgeMode === 'rule_fallback' ? 'LLM 回退' : '规则判定')}</span>
+      <span class="decision-title">${esc(label)}</span>
+      ${amount ? `<span class="decision-amount">${esc(amount)}</span>` : ''}
+    </div>
+    <div class="decision-summary">${esc(decision.summary || '')}</div>
+    ${decision.counterfactual ? `<div class="counterfactual">下一步：${esc(decision.counterfactual)}</div>` : ''}
+    ${decision.retention ? `<div class="retention">挽单建议：${esc(decision.retention.suggestion)}</div>` : ''}
+    ${(decision.state_before || decision.state_after) ? `<div class="state-change">状态变化：${esc(STATUS_LABEL[decision.state_before] || decision.state_before || 'none')} → ${esc(STATUS_LABEL[decision.state_after] || decision.state_after || 'none')}</div>` : ''}
+    <div class="pill-row">${rules}${completeness}${amountPill}${riskPill}${timingPill}${totalPill}${selfCheck.ok ? '<span class="pill ok">自验证通过</span>' : `<span class="pill bad">自验证修正 ${selfCheck.issues.length} 项</span>`}</div>
+  `;
+  const workflow = result.workflow || [];
+  $('#workflowList').innerHTML = workflow.length ? workflow.map((node) => `
+    <div class="wf-node ${node.status === 'skipped' ? 'skipped' : ''}">
+      <span class="type">${esc(node.type)}</span><span class="name">${esc(node.name)}</span>
+      <span class="status ${node.status === 'skipped' ? 'skipped' : ''}">${node.status === 'skipped' ? '跳过' : '完成'}</span>
+    </div>`).join('') : '<span class="subtle">暂无</span>';
+  const refs = decision.knowledge_refs || {};
+  const refItems = [
+    ['平台规则', refs.platform_rules], ['商家 QA', refs.merchant_qa], ['服务策略 SOP', refs.service_sop], ['行业知识', refs.industry_knowledge], ['LLM 引用', refs.llm_cited],
+  ].flatMap(([label, values]) => (values || []).map((v) => `<div class="knowledge-item">${esc(label)} · ${esc(v)}</div>`));
+  const similar = (decision.similar_cases || []).map((c) => `<div class="knowledge-item">相似案例 · ${esc(c.case_id)} · ${esc(c.title || '')} → ${esc(c.outcome || '')}</div>`).join('');
+  $('#knowledgeList').innerHTML = refItems.join('') + similar || '<span class="subtle">暂无</span>';
+  const trace = result.trace || [];
+  $('#miniTrace').innerHTML = trace.slice(-8).map((step) => `<div class="step"><b>${esc(step.tool)}</b><span>${esc(JSON.stringify(step.result).slice(0, 150))}</span></div>`).join('') || '<span class="subtle">暂无</span>';
+}
+
+async function sendMessage() {
+  if (!currentSessionId) { alert('请先在左侧选择一个订单。'); return; }
+  const text = $('#messageInput').value.trim();
+  if (!text && !pendingFile) { $('#chatStatus').textContent = '请输入消息或选择图片/视频。'; return; }
+  const attachments = pendingFile ? [pendingFile.payload] : [];
+  const btn = $('#sendBtn');
+  btn.disabled = true;
+  try {
+    const result = await api('/api/chat/send', { method: 'POST', body: JSON.stringify({ session_id: currentSessionId, text, attachments }) });
+    $('#messageInput').value = '';
+    clearPendingFile();
+    $('#chatStatus').textContent = '已发送，客服正在处理…';
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    await refreshChat();
+    if (!pollTimer) pollChatLoop();
+  } catch (err) {
+    $('#chatStatus').textContent = '发送失败：' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function pollChatLoop() {
+  if (pollTimer) return;
+  pollTimer = setTimeout(refreshChat, 700);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function chooseFile(file) {
+  if (!file) return;
+  if (file.size > 12 * 1024 * 1024) { alert('图片/视频不能超过 12MB。'); return; }
+  const dataUrl = await readFileAsDataUrl(file);
+  pendingFile = { payload: { name: file.name, media_type: file.type || 'application/octet-stream', data_url: dataUrl }, preview: URL.createObjectURL(file), kind: file.type };
+  const preview = $('#attachmentPreview');
+  preview.classList.remove('hidden');
+  preview.innerHTML = `${file.type.startsWith('video/') ? `<video src="${pendingFile.preview}" muted></video>` : `<img src="${pendingFile.preview}" alt="">`}<span>${esc(file.name)} · ${(file.size / 1024).toFixed(0)} KB</span><button id="clearAttachment">移除</button>`;
+  $('#clearAttachment').addEventListener('click', clearPendingFile);
+}
+
+function clearPendingFile() {
+  pendingFile = null;
+  $('#attachmentPreview').classList.add('hidden');
+  $('#attachmentPreview').innerHTML = '';
+  $('#fileInput').value = '';
+}
+
+function bindEvents() {
+  $('#sendBtn').addEventListener('click', sendMessage);
+  $('#closeOrderDetailBtn').addEventListener('click', () => $('#orderDetailModal').classList.add('hidden'));
+  $('#detailCloseBtn').addEventListener('click', () => $('#orderDetailModal').classList.add('hidden'));
+  $('#detailChatBtn').addEventListener('click', () => { $('#orderDetailModal').classList.add('hidden'); if (currentDetailOrderId) openOrder(currentDetailOrderId); });
+  document.querySelectorAll('.detail-tab').forEach((tab) => tab.addEventListener('click', () => renderOrderDetailTab(tab.dataset.orderTab)));
+  $('#simRunBtn').addEventListener('click', runDashboardSimulation);
+  $('#messageInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); }
+  });
+  $('#fileInput').addEventListener('change', (event) => chooseFile(event.target.files && event.target.files[0]));
+  $('#resetBtn').addEventListener('click', async () => {
+    if (!confirm('重置演示工单、订单状态和会话记录吗？')) return;
+    await api('/api/reset', { method: 'POST', body: '{}' });
+    currentSessionId = null; currentOrderId = null;
+    clearStoredSessions();
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    $('#activeOrderPill').textContent = '未选择订单';
+    $('#chatMessages').innerHTML = '<div class="chat-welcome"><div class="welcome-avatar">店</div><div class="bubble agent-bubble"><div class="bubble-label">售后客服</div><div>您好，我是河套生活小店售后助手。请先选择一个订单，然后描述您遇到的问题，我会先核实订单再给出处理方案。</div></div></div>';
+    await loadOrders();
+    $('#inspectorEmpty').classList.remove('hidden');
+    $('#inspectorContent').classList.add('hidden');
+    $('#chatStatus').textContent = '买家模拟模式';
+  });
+  $('#reviewBtn').addEventListener('click', openReview);
+  $('#configBtn').addEventListener('click', openConfig);
+  $('#closeConfigBtn').addEventListener('click', () => $('#configModal').classList.add('hidden'));
+  $('#configSaveBtn').addEventListener('click', saveConfig);
+  $('#configPromptName').addEventListener('change', renderConfigEditor);
+  document.querySelectorAll('.config-tab').forEach((tab) => tab.addEventListener('click', () => { configKind = tab.dataset.configKind; renderConfigEditor(); }));
+  $('#closeReviewBtn').addEventListener('click', () => $('#reviewModal').classList.add('hidden'));
+  document.querySelectorAll('.review-tab').forEach((tab) => tab.addEventListener('click', () => renderReview(tab.dataset.review)));
+  $('#promptBtn').addEventListener('click', openPrompts);
+  $('#closePromptBtn').addEventListener('click', () => $('#promptModal').classList.add('hidden'));
+  document.querySelectorAll('.prompt-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.prompt-tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      $('#promptText').textContent = (promptData && promptData[tab.dataset.prompt]) || '';
+    });
+  });
+}
+
+let configData = null;
+let configKind = 'service_sop';
+
+async function openConfig() {
+  if (!configData) configData = await api('/api/admin/config');
+  renderConfigEditor();
+  renderConfigVersions();
+  $('#configModal').classList.remove('hidden');
+}
+
+function renderConfigEditor() {
+  document.querySelectorAll('.config-tab').forEach((el) => el.classList.toggle('active', el.dataset.configKind === configKind));
+  const promptWrap = $('#configPromptNameWrap');
+  if (configKind === 'prompt') {
+    promptWrap.classList.remove('hidden');
+    $('#configEditor').value = configData.defaults.prompts[$('#configPromptName').value] || '';
+  } else {
+    promptWrap.classList.add('hidden');
+    $('#configEditor').value = JSON.stringify(configData.defaults[configKind] || [], null, 2);
+  }
+  $('#configStatusText').textContent = '';
+}
+
+function renderConfigVersions() {
+  const rows = (configData && configData.versions) || [];
+  $('#configVersions').textContent = rows.length ? rows.map((v) => `${v.id} · ${v.kind}/${v.name} · v${v.version} · ${v.status}${v.gray_percent ? ' ' + v.gray_percent + '%' : ''} · ${v.created_at}`).join('\n') : '暂无保存版本，当前使用默认配置。';
+}
+
+async function saveConfig() {
+  const btn = $('#configSaveBtn');
+  btn.disabled = true;
+  try {
+    let payload;
+    if (configKind === 'prompt') {
+      payload = { text: $('#configEditor').value };
+    } else {
+      payload = JSON.parse($('#configEditor').value);
+      if (!Array.isArray(payload)) throw new Error('知识/策略必须是 JSON 数组');
+    }
+    const result = await api('/api/admin/config', { method: 'POST', body: JSON.stringify({ kind: configKind, name: configKind === 'prompt' ? $('#configPromptName').value : 'default', payload, status: $('#configStatus').value, gray_percent: Number($('#configGray').value || 0) }) });
+    configData = result.snapshot;
+    renderConfigVersions();
+    $('#configStatusText').textContent = `已保存 v${result.config.version} · ${result.config.status}${result.config.status === 'gray' ? ' ' + result.config.gray_percent + '%' : ''}`;
+  } catch (err) {
+    $('#configStatusText').textContent = '保存失败：' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+let reviewData = null;
+let reviewTab = 'rules';
+
+async function openReview() {
+  if (!reviewData) reviewData = await api('/api/review_info');
+  renderReviewMetrics();
+  renderReview(reviewTab);
+  $('#reviewModal').classList.remove('hidden');
+}
+
+function renderReviewMetrics() {
+  const m = reviewData.metrics || {};
+  const items = [
+    ['单测', m.unit_tests], ['离线评测', m.offline_eval], ['模型评测', m.model_eval],
+    ['规则', m.rules], ['异常分支', m.exceptions], ['案例库', m.cases], ['知识条目', m.knowledge_items],
+  ];
+  $('#reviewMetrics').innerHTML = items.map(([label, value]) => `<div class="metric"><b>${esc(value)}</b><span>${esc(label)}</span></div>`).join('');
+}
+
+function renderReview(tab) {
+  reviewTab = tab;
+  document.querySelectorAll('.review-tab').forEach((el) => el.classList.toggle('active', el.dataset.review === tab));
+  const body = $('#reviewBody');
+  if (tab === 'rules' || tab === 'exceptions') {
+    const rows = tab === 'rules' ? reviewData.rules : reviewData.exceptions;
+    body.innerHTML = `<table class="review-table"><thead><tr><th>编号</th><th>条件</th><th>结论</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.condition)}</td><td>${esc(r.conclusion)}</td></tr>`).join('')}</tbody></table>`;
+  } else if (tab === 'workflow') {
+    body.innerHTML = `<div class="workflow-graph">${(reviewData.workflow || []).map((n, i) => `<div class="graph-node"><span class="type">${esc(n.type)}</span><span>${esc(n.name)}</span>${i < reviewData.workflow.length - 1 ? '<span class="arrow">↓</span>' : ''}</div>`).join('')}</div>`;
+  } else {
+    const knowledge = reviewData.knowledge || {};
+    const labels = { platform_rules: '平台规则', merchant_qa: '商家 QA', service_sop: '服务策略 SOP', industry_knowledge: '行业知识' };
+    body.innerHTML = `<div class="knowledge-list">${Object.entries(knowledge).map(([key, count]) => `<div class="knowledge-item">${esc(labels[key] || key)} · ${esc(count)} 条</div>`).join('')}</div><p class="modal-note">平台规则、商家 QA、行业知识会按 case 关键词检索后注入判别 LLM 的 system prompt。</p>`;
+  }
+}
+
+async function openPrompts() {
+  if (!promptData) {
+    promptData = await api('/api/prompts');
+  }
+  $('#promptText').textContent = promptData.judge_system_preview || promptData.judge_system_template || '';
+  $('#promptModal').classList.remove('hidden');
+}
+
+(async function init() {
+  bindEvents();
+  clearStoredSessions();
+  await loadApiStatus();
+  await loadSimulatorScenarios();
+  const orders = await loadOrders();
+  if (orders && orders.length && !currentOrderId) await openOrder(orders[0].order_id);
+})();

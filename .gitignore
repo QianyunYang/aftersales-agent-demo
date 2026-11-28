@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.env
+data/aftersales.sqlite3
+data/uploads/*
+!data/uploads/.gitkeep
+shop_refund.db
+.DS_Store

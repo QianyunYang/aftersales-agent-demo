@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>售后智能体 · 工作流调试台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">售</div>
+      <div>
+        <h1>售后智能体 · 工作流调试台</h1>
+        <p class="sub">复杂日志输入 · 知识检索 · 判别 LLM · 状态写入</p>
+      </div>
+    </div>
+    <div class="statuses">
+      <span id="apiBadge" class="badge gray">模型状态检测中…</span>
+      <button id="testApiBtn" class="ghost small">测试真实 API</button>
+      <button id="resetBtn" class="ghost small danger-ghost">重置演示数据</button>
+      <a class="ghost small" href="/">返回客服工作台</a>
+    </div>
+  </header>
+
+  <div class="flowbar" id="flowbar">
+    <span class="flow-step active" data-step="normalize">日志归一化 <b>code</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="multimodal">多模态判断 <b>if/else</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="consistency">图文一致性 <b>if/else</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="extract">事实抽取 <b>LLM</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="order">订单/物流核查 <b>Tool</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="knowledge">知识检索 <b>Tool</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="rule">规则候选 <b>code</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="retry">重试/追问 <b>loop</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="judge">判别 <b>LLM</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="reply">回复生成 <b>LLM</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="write">状态写入 <b>Tool</b></span><span class="flow-arrow">→</span>
+    <span class="flow-step" data-step="audit">审计 <b>code</b></span>
+  </div>
+
+  <main class="layout">
+    <section class="panel input-panel">
+      <div class="panel-head">
+        <h2>1 · 输入售后日志</h2>
+        <span class="hint">支持订单、历史对话、商家配置、商品与风控信息</span>
+      </div>
+      <div class="case-row">
+        <select id="caseSelect" aria-label="选择演示案例">
+          <option value="">— 选择内置演示案例 —</option>
+        </select>
+        <button id="loadCaseBtn" class="ghost">载入</button>
+        <label class="ghost file-label">导入 JSON<input id="fileInput" type="file" accept=".json,application/json"></label>
+      </div>
+      <div class="simulator-row">
+        <span class="sim-title">用户模拟器</span>
+        <select id="simMode" aria-label="用户模拟器模式">
+          <option value="scripted">自定义案例</option>
+          <option value="llm">API 模拟用户</option>
+        </select>
+        <select id="simScenario" aria-label="模拟场景"></select>
+        <button id="simulateBtn" class="ghost">生成并运行</button>
+        <span id="simStatus" class="run-status"></span>
+      </div>
+      <textarea id="payload" spellcheck="false" aria-label="售后日志 JSON"></textarea>
+      <div class="actions">
+        <button id="runBtn" class="primary">运行工作流</button>
+        <span id="runStatus" class="run-status"></span>
+      </div>
+      <details class="schema-help">
+        <summary>输入字段说明 / 最小示例</summary>
+        <div class="schema-body">
+          <p><b>必填：</b><code>current_message</code>（单订单日志可从 <code>orders[0].user_id</code> 推导用户）。订单可在 <code>orders</code> 中随日志带入，也可用内置 mock 订单（A1001–A1005）。</p>
+          <p><b>关键字段：</b><code>order_id</code>、<code>conversation_history[]</code>（role/content/time 等任意格式均可）、<code>merchant_config{}</code>（如 auto_refund_limit、quality_claim_days、qa）、<code>products[]</code>、<code>knowledge_base{}</code>（平台规则/商家 QA/行业知识）、<code>user_risk{}</code>、<code>evidence{}</code>、<code>simulation{}</code>。</p>
+          <p><b>演示注意：</b>本 demo 的退款/赔付均为本地模拟状态写入，不对应真实支付动作。</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel result-panel">
+      <div class="panel-head">
+        <h2>2 · 判定结果</h2>
+        <span id="emptyVerdict" class="hint">运行后在这里查看可解释的结论</span>
+      </div>
+      <div class="greeting-bubble">您好，我是河套生活小店售后助手，已收到您的消息。请描述您遇到的售后问题，我会先核实订单再给出处理方案。</div>
+      <div id="quickAck" class="quick-ack-bubble hidden">已收到，正在为您核实订单和处理方案，请稍等…</div>
+      <div id="verdict" class="verdict hidden"></div>
+      <div id="replyCard" class="reply-card hidden"></div>
+
+      <div class="two-col">
+        <div class="subpanel">
+          <h3>抽取到的事实</h3>
+          <div id="facts" class="facts muted">尚未运行</div>
+        </div>
+        <div class="subpanel">
+          <h3>命中规则</h3>
+          <div id="rules" class="rules muted">尚未运行</div>
+        </div>
+      </div>
+
+      <div class="subpanel grow">
+        <h3>工具调用轨迹 <span class="count" id="traceCount"></span></h3>
+        <div id="trace" class="trace muted">尚未运行</div>
+      </div>
+    </section>
+  </main>
+
+  <section class="bottom">
+    <div class="panel table-panel">
+      <div class="panel-head">
+        <h2>3 · 状态写入</h2>
+        <span class="hint">SQLite · 演示数据，可一键重置</span>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="tickets">工单 tickets</button>
+        <button class="tab" data-tab="orders">订单状态 orders</button>
+        <button class="tab" data-tab="audits">审计日志 audit_logs</button>
+      </div>
+      <div id="tableWrap" class="table-wrap"><p class="muted">加载中…</p></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    规则候选 + 知识检索 + 判别 LLM + 代码侧自验证 · 所有结果可复现、可审计 · 当前为本地演示环境
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>
