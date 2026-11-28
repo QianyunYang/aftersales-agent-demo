@@ -226,6 +226,7 @@ DISPOSITION_TICKET_STATUS = {
 
 CHAT_LOCK = threading.RLock()
 CHAT_RUNTIME: dict[str, dict[str, Any]] = {}
+_TOOL_HOOK = threading.local()
 
 # The dates are fixed to make the offline demo reproducible. Policies are demo rules,
 # not a substitute for a platform's live terms or legal advice.
@@ -880,6 +881,7 @@ def get_chat_state(session_id: str) -> dict[str, Any] | None:
         "busy": bool(runtime.get("busy", False)),
         "typing": runtime.get("typing", ""),
         "thinking_text": runtime.get("thinking_text", ""),
+        "live_trace": list(runtime.get("live_trace") or []),
         "last_result": runtime.get("last_result"),
     }
 
@@ -1081,17 +1083,32 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             with CHAT_LOCK:
                 runtime = CHAT_RUNTIME.setdefault(session_id, {})
                 runtime["thinking_text"] = (str(runtime.get("thinking_text") or "") + str(chunk))[-6000:]
+
+        def on_tool(entry: dict[str, Any]) -> None:
+            with CHAT_LOCK:
+                runtime = CHAT_RUNTIME.setdefault(session_id, {})
+                live = [item for item in (runtime.get("live_trace") or []) if not (item.get("status") == "running" and item.get("tool") == entry.get("tool"))]
+                live.append({**entry, "status": "done"})
+                runtime["live_trace"] = live[-20:]
+
+        with CHAT_LOCK:
+            runtime = CHAT_RUNTIME.setdefault(session_id, {})
+            runtime["live_trace"] = [{"tool": "extract_facts", "status": "running", "at": now_iso(), "result": {"status": "正在调用 LLM 识别意图与提取事实…"}}]
         # Preview against an isolated database; only commit if this turn is still current.
         with tempfile.TemporaryDirectory() as tmp:
             use_llm_extract = os.environ.get("USE_LLM_EXTRACT", "1").strip().lower() not in ("0", "false", "no", "off")
             use_llm_judge = os.environ.get("USE_LLM_JUDGE", "auto").strip().lower() not in ("0", "false", "no", "off")
-            result = decide_after_sales(
-                case, Path(tmp) / "preview.sqlite3",
-                persist=False,
-                fast=not use_llm_extract,
-                use_model=use_llm_extract or use_llm_judge,
-                on_thinking=on_thinking,
-            )
+            _TOOL_HOOK.callback = on_tool
+            try:
+                result = decide_after_sales(
+                    case, Path(tmp) / "preview.sqlite3",
+                    persist=False,
+                    fast=not use_llm_extract,
+                    use_model=use_llm_extract or use_llm_judge,
+                    on_thinking=on_thinking,
+                )
+            finally:
+                _TOOL_HOOK.callback = None
         with CHAT_LOCK:
             runtime = CHAT_RUNTIME.setdefault(session_id, {})
             runtime["worker_running"] = False
@@ -1127,6 +1144,7 @@ def _run_chat_turn(session_id: str, generation: int) -> None:
             runtime["busy"] = False
             runtime["typing"] = ""
             runtime["thinking_text"] = ""
+            runtime["live_trace"] = []
             runtime["last_result"] = compact
             runtime["pending_restart"] = False
     except Exception as exc:
@@ -2588,7 +2606,14 @@ def review_metrics() -> dict[str, str]:
 
 
 def tool_record(trace: list[dict[str, Any]], name: str, result: dict[str, Any]) -> dict[str, Any]:
-    trace.append({"tool": name, "at": now_iso(), "result": result})
+    entry = {"tool": name, "at": now_iso(), "result": result}
+    trace.append(entry)
+    hook = getattr(_TOOL_HOOK, "callback", None)
+    if callable(hook):
+        try:
+            hook(entry)
+        except Exception:
+            pass
     return result
 
 

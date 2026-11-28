@@ -107,9 +107,20 @@
         <div class="thinking-head">判别 LLM · 实时 reasoning</div>
         <pre id="thinkingText"></pre>
       </div>
-      <div id="inspectorEmpty" class="empty-state">发送第一条消息后展示判定依据、工具轨迹和自验证结果。</div>
+      <div id="liveTracePanel" class="live-trace-panel hidden">
+        <div class="live-trace-head"><span class="live-dot"></span>Agent 正在调用工具…</div>
+        <div id="liveTraceList" class="tool-timeline"></div>
+      </div>
+      <div id="inspectorEmpty" class="empty-state">发送第一条消息后展示判定依据、工具调用过程和自验证结果。</div>
       <div id="inspectorContent" class="hidden">
         <div id="decisionCard" class="decision-card"></div>
+        <div class="block">
+          <div class="block-head">
+            <h3>工具调用过程</h3>
+            <span id="traceCount" class="trace-count"></span>
+          </div>
+          <div id="miniTrace" class="tool-timeline"></div>
+        </div>
         <div class="block">
           <h3>工作流节点</h3>
           <div id="workflowList" class="workflow-list"></div>
@@ -117,10 +128,6 @@
         <div class="block">
           <h3>知识依据</h3>
           <div id="knowledgeList" class="knowledge-list"></div>
-        </div>
-        <div class="block">
-          <h3>工具轨迹</h3>
-          <div id="miniTrace" class="mini-trace"></div>
         </div>
       </div>
     </aside>

@@ -434,6 +434,16 @@ function renderChat(state) {
     thinkingPanel.classList.add('hidden');
     $('#thinkingText').textContent = '';
   }
+  const liveTracePanel = $('#liveTracePanel');
+  if (liveTracePanel) {
+    if (state.busy && Array.isArray(state.live_trace) && state.live_trace.length) {
+      liveTracePanel.classList.remove('hidden');
+      $('#liveTraceList').innerHTML = renderToolTimeline(state.live_trace);
+    } else {
+      liveTracePanel.classList.add('hidden');
+      $('#liveTraceList').innerHTML = '';
+    }
+  }
   const lastAgentWithMeta = [...messages].reverse().find((m) => (m.role === 'agent' || m.role === 'system_warning') && m.meta && m.meta.decision);
   if (state.last_result) renderInspector(state.last_result);
   else if (lastAgentWithMeta) renderInspector(lastAgentWithMeta.meta);
@@ -523,7 +533,140 @@ function renderInspector(result) {
   const similar = (decision.similar_cases || []).map((c) => `<div class="knowledge-item">相似案例 · ${esc(c.case_id)} · ${esc(c.title || '')} → ${esc(c.outcome || '')}</div>`).join('');
   $('#knowledgeList').innerHTML = refItems.join('') + similar || '<span class="subtle">暂无</span>';
   const trace = result.trace || [];
-  $('#miniTrace').innerHTML = trace.slice(-8).map((step) => `<div class="step"><b>${esc(step.tool)}</b><span>${esc(JSON.stringify(step.result).slice(0, 150))}</span></div>`).join('') || '<span class="subtle">暂无</span>';
+  const tc = $('#traceCount');
+  if (tc) tc.textContent = trace.length ? `共 ${trace.length} 步 · 点击展开详情` : '';
+  $('#miniTrace').innerHTML = trace.length ? renderToolTimeline(trace) : '<span class="subtle">暂无</span>';
+}
+
+const TOOL_LABEL = {
+  extract_facts: ['意图与事实抽取', 'LLM / 规则'],
+  multimodal_check: ['多模态凭证识别', '视觉理解'],
+  check_evidence_consistency: ['图文一致性核验', '证据核查'],
+  list_user_orders: ['查询买家订单列表', '订单库'],
+  query_order: ['查询订单与快照', '订单库'],
+  query_logistics: ['查询物流签收轨迹', '物流服务'],
+  query_buyer_history: ['查询30天买家风控画像', '风控账本'],
+  verify_evidence: ['校验售后凭证完备性', '证据核查'],
+  calc_refund_amount: ['算法A确定性退款重算', '计价引擎'],
+  policy_gate: ['规则条款确定性判定', '规则引擎'],
+  check_risk: ['独立风控引擎打分', '风控引擎'],
+  l1_spam_guard: ['L1平台反广告快检', '安全网关'],
+  l2_l3_spam_guard: ['L2/L3深度反骚扰检测', '安全网关'],
+  llm_judge: ['判别LLM复核裁决', 'LLM判别'],
+  create_ticket: ['写入售后工单', 'SQLite落盘'],
+  create_exchange_task: ['创建质保换新/补发任务', '履约任务'],
+  approve_refund_simulation: ['登记模拟退款流水', '退款账本'],
+  escalate_to_human: ['冻结自动赔付并转人工', '人工队列'],
+};
+
+const INTENT_CN = {
+  quality_issue: '质量问题', no_reason: '七天无理由', refund: '退款申请',
+  price_protection: '价保退差', wrong_item: '发错货', spam_ad: '广告骚扰', other: '咨询/其他',
+};
+
+function summarizeToolStep(step) {
+  const t = step.tool || '';
+  const r = step.result && typeof step.result === 'object' ? step.result : {};
+  if (step.status === 'running') return r.status || '执行中…';
+  if (r.error || r.ok === false) return `异常：${r.error || r.error_message || '调用失败'}`;
+  if (t === 'extract_facts') {
+    const ext = r.extractor === 'openai_compatible_tool_call' ? 'DeepSeek LLM' : '离线规则';
+    const it = INTENT_CN[r.intent] || r.intent || '未知';
+    return `${ext} · 意图：${it}${r.order_id ? ` · ${r.order_id}` : ''}`;
+  }
+  if (t === 'query_order') {
+    if (r.found === false) return '未找到对应订单';
+    const amt = r.paid_amount != null ? `实付 ¥${Number(r.paid_amount).toFixed(2)}` : '';
+    return `${r.order_id || ''} · ${r.shipment_status || ''} ${amt}`.trim();
+  }
+  if (t === 'query_logistics') {
+    return `${r.status || '已查询'}${r.delivered_at ? ` · 签收 ${String(r.delivered_at).slice(0, 10)}` : ''}`;
+  }
+  if (t === 'query_buyer_history') {
+    const rate = r.return_rate != null ? `${Math.round(Number(r.return_rate) * 100)}%` : '0%';
+    const trig = Array.isArray(r.triggers) && r.triggers.length ? ` · 触发风控` : ' · 正常';
+    return `近30天 ${r.completed_orders_count || 0}单退${r.returned_orders_count || 0}单(${rate})${trig}`;
+  }
+  if (t === 'check_risk') {
+    return `风险分 ${r.risk_score ?? '-'} · 等级 ${r.risk_level || 'low'}${(r.reasons || []).length ? ` · ${r.reasons[0]}` : ''}`;
+  }
+  if (t === 'verify_evidence') {
+    return r.sufficient ? '凭证充分' : (r.provided ? '已提交待核' : '未提供凭证');
+  }
+  if (t === 'multimodal_check') {
+    if (!r.has_multimodal) return '无图片/视频附件';
+    return `${(r.modalities || []).join('/')} · ${(r.summary || '已识别').slice(0, 40)}`;
+  }
+  if (t === 'check_evidence_consistency') {
+    const map = { consistent: '图文一致', conflict: '图文不一致', uncertain: '图文待复核', not_applicable: '不适用' };
+    return map[r.status] || r.status || '已核查';
+  }
+  if (t === 'calc_refund_amount') {
+    const net = r.amount != null ? `净退 ¥${Number(r.amount).toFixed(2)}` : '';
+    const extra = [];
+    if (r.coupon_recalculated) extra.push('满减重算');
+    if (r.gift_deduction_cents) extra.push(`扣赠品¥${(r.gift_deduction_cents / 100).toFixed(2)}`);
+    if (r.shipping_deduction_cents) extra.push(`扣运费¥${(r.shipping_deduction_cents / 100).toFixed(2)}`);
+    return `${net}${extra.length ? `（${extra.join('、')}）` : ''}`;
+  }
+  if (t === 'policy_gate') {
+    const refs = (r.policy_refs || []).join(', ') || '无';
+    return `动作 ${r.action || '-'} · 命中 ${refs}`;
+  }
+  if (t === 'create_ticket') {
+    return `工单 ${r.ticket_id || ''} · 状态 ${r.status || ''}${r.updated ? '（原单推进）' : r.duplicate ? '（幂等复用）' : ''}`;
+  }
+  if (t === 'create_exchange_task') {
+    return `换新任务 ${r.ticket_id || ''} · 运费${r.shipping_payer === 'seller' ? '商家承担' : '买家承担'}`;
+  }
+  if (t === 'approve_refund_simulation') {
+    return `模拟退款 ¥${Number(r.amount || 0).toFixed(2)}（本地落盘，不真实打款）`;
+  }
+  if (t === 'escalate_to_human') {
+    return `工单 ${r.ticket_id || ''} 已冻结自动打款并入人工队列`;
+  }
+  if (t === 'l1_spam_guard' || t === 'l2_l3_spam_guard') {
+    return r.action === 'block' ? `拦截广告骚扰 · ${r.reason || ''}`.slice(0, 48) : (r.action === 'warn_off_platform' ? '站外导流转人工' : '通过安全检查');
+  }
+  return JSON.stringify(r).slice(0, 80);
+}
+
+function toolStepTone(step) {
+  if (step.status === 'running') return 'running';
+  const r = step.result && typeof step.result === 'object' ? step.result : {};
+  if (r.error || r.ok === false || r.action === 'block' || r.status === 'conflict' || r.risk_level === 'high') return 'bad';
+  if (r.action === 'ESCALATE_TO_HUMAN' || r.action === 'REQUEST_EVIDENCE' || r.action === 'REJECT' || (Array.isArray(r.triggers) && r.triggers.length) || r.status === 'uncertain') return 'warn';
+  return 'ok';
+}
+
+function renderToolTimeline(steps) {
+  return steps.map((step, idx) => {
+    const [cnName, tag] = TOOL_LABEL[step.tool] || [step.tool || '工具调用', 'TOOL'];
+    const tone = toolStepTone(step);
+    const num = String(idx + 1).padStart(2, '0');
+    const icon = tone === 'running' ? '<span class="live-dot"></span>' : tone === 'bad' ? '!' : tone === 'warn' ? '●' : '✓';
+    const summary = summarizeToolStep(step);
+    const timeStr = step.at ? String(step.at).slice(11, 19) : '';
+    return `
+      <details class="tool-step ${tone}">
+        <summary class="tool-step-head">
+          <span class="tool-step-idx">${num}</span>
+          <span class="tool-step-icon ${tone}">${icon}</span>
+          <div class="tool-step-main">
+            <div class="tool-step-top">
+              <strong class="tool-step-name">${esc(cnName)}</strong>
+              <span class="tool-step-tag">${esc(tag)}</span>
+              ${timeStr ? `<span class="tool-step-time">${esc(timeStr)}</span>` : ''}
+            </div>
+            <div class="tool-step-summary">${esc(summary)}</div>
+          </div>
+        </summary>
+        <div class="tool-step-body">
+          <div class="tool-step-code">tool: ${esc(step.tool || '')}</div>
+          <pre class="tool-step-json">${esc(JSON.stringify(step.result || {}, null, 2))}</pre>
+        </div>
+      </details>`;
+  }).join('');
 }
 
 async function sendMessage() {
